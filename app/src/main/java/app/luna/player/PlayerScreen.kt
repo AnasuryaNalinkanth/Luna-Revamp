@@ -70,23 +70,28 @@ fun PlayerScreen(ui: PlayerUi, onClose: () -> Unit) {
         ),
     ) {
         BoxWithConstraints {
-            if (maxWidth > maxHeight) {
+            val sideways = maxWidth > maxHeight
+            if (sideways) {
                 Row(verticalAlignment = Alignment.Bottom) {
                     PlayerCover(ui, Modifier.weight(1f))
-                    Column(Modifier.weight(1f).navigationBarsPadding()) { Controls(ui, song, tint) { queueOpen = true } }
+                    Column(Modifier.weight(1f).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Right)).navigationBarsPadding()) { Controls(ui, song, tint, true) { queueOpen = true } }
                 }
             } else {
                 Column(Modifier.navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                     PlayerCover(ui, Modifier.weight(1f))
-                    Controls(ui, song, tint) { queueOpen = true }
+                    Controls(ui, song, tint, false) { queueOpen = true }
                 }
             }
-        }
-        Row(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
-            IconAction(Icons.Rounded.KeyboardArrowDown, "Close player", onClose, Modifier.glass(), Color.White, 30.dp)
-            Spacer(Modifier.weight(1f))
-            SleepButton()
-            IconAction(Icons.Rounded.MoreVert, "Options for ${song.title}", { luna.showMenu(SongMenu(song)) }, Modifier.glass(), Color.White)
+            // On its side, the right half belongs to the controls.
+            Row(
+                Modifier.fillMaxWidth(if (sideways) 0.5f else 1f).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Left)).statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+                Arrangement.spacedBy(8.dp),
+            ) {
+                IconAction(Icons.Rounded.KeyboardArrowDown, "Close player", onClose, Modifier.glass(), Color.White, 30.dp)
+                Spacer(Modifier.weight(1f))
+                SleepButton()
+                IconAction(Icons.Rounded.MoreVert, "Options for ${song.title}", { luna.showMenu(SongMenu(song)) }, Modifier.glass(), Color.White)
+            }
         }
     }
     if (queueOpen) ModalBottomSheet({ queueOpen = false }, containerColor = Night.card) {
@@ -97,9 +102,9 @@ fun PlayerScreen(ui: PlayerUi, onClose: () -> Unit) {
     }
 }
 
-/** Everything under the cover, or beside it when the phone is on its side. */
+/** Everything under the cover, or beside it when the phone is on its side. [compact] fits it into a small phone's width. */
 @Composable
-private fun Controls(ui: PlayerUi, song: Song, tint: Tint, onQueue: () -> Unit) {
+private fun Controls(ui: PlayerUi, song: Song, tint: Tint, compact: Boolean, onQueue: () -> Unit) {
     val luna = LocalLuna.current
     Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -112,11 +117,11 @@ private fun Controls(ui: PlayerUi, song: Song, tint: Tint, onQueue: () -> Unit) 
             LikeButton(song, tint)
         }
         if (ui.error != null) Text(errorText(song), Modifier.padding(top = 10.dp), color = Night.warning, style = MaterialTheme.typography.bodyMedium)
-        SeekBar(ui, tint, Modifier.padding(top = 8.dp))
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        SeekBar(ui, tint, Modifier.padding(top = if (compact) 0.dp else 8.dp))
+        Row(Modifier.fillMaxWidth().padding(top = if (compact) 4.dp else 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             IconAction(Icons.Rounded.Shuffle, "Shuffle what's next", ui::shuffleUpcoming, tint = tint.quiet)
             IconAction(Icons.Rounded.SkipPrevious, "Previous", ui::previous, Modifier.size(60.dp), tint.moon, 44.dp)
-            PlayPause(ui, 88.dp, tint.accent, tint.moon)
+            PlayPause(ui, if (compact) 64.dp else 88.dp, tint.accent, tint.moon)
             IconAction(Icons.Rounded.SkipNext, "Next", ui::next, Modifier.size(60.dp), tint.moon, 44.dp)
             IconAction(
                 if (ui.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
@@ -126,7 +131,7 @@ private fun Controls(ui: PlayerUi, song: Song, tint: Tint, onQueue: () -> Unit) 
             )
         }
     }
-    UpNext(ui, tint, onQueue)
+    UpNext(ui, tint, compact, onQueue)
 }
 
 /** Dark enough for white icons to show on any cover. */
@@ -134,18 +139,18 @@ private fun Modifier.glass() = clip(CircleShape).background(Color(0x80100820))
 
 /** The next song, and the way into the queue. */
 @Composable
-private fun UpNext(ui: PlayerUi, tint: Tint, onOpen: () -> Unit) {
+private fun UpNext(ui: PlayerUi, tint: Tint, compact: Boolean, onOpen: () -> Unit) {
     val next = when (ui.repeat) {
         Player.REPEAT_MODE_ONE -> ui.song
         Player.REPEAT_MODE_ALL -> ui.queue.getOrNull(ui.index + 1) ?: ui.queue.firstOrNull()
         else -> ui.queue.getOrNull(ui.index + 1)
     }
     Row(
-        Modifier.padding(start = 12.dp, end = 12.dp, top = 28.dp, bottom = 12.dp).widthIn(max = 560.dp).fillMaxWidth().height(68.dp).clip(CircleShape)
+        Modifier.padding(start = 12.dp, end = 12.dp, top = if (compact) 12.dp else 28.dp, bottom = if (compact) 8.dp else 12.dp).widthIn(max = 560.dp).fillMaxWidth().height(if (compact) 60.dp else 68.dp).clip(CircleShape)
             .background(tint.raised).clickable(onClickLabel = "Open queue", onClick = onOpen).padding(start = 8.dp, end = 22.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (next != null) Cover(next.artwork, 52.dp, shape = CircleShape)
+        if (next != null) Cover(next.artwork, if (compact) 44.dp else 52.dp, shape = CircleShape)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(if (next == null) "Queue" else "Up next", style = MaterialTheme.typography.bodySmall, color = tint.quiet)
             Text(next?.title ?: "This is the last song", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = tint.moon)

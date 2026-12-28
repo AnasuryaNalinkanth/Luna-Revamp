@@ -36,9 +36,9 @@ fun HomeScreen() {
     val settings by Settings.now.collectAsStateWithLifecycle()
     val account by Account.state.collectAsStateWithLifecycle()
     val home = rememberLoaded("home") { YouTube.home() }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalDock.current)) {
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = LocalDock.current)) {
         item {
-            Row(Modifier.statusBarsPadding().padding(start = 20.dp, end = 14.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = 20.dp, end = 14.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(greeting(LocalTime.now().hour), Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
                 IconButton({ luna.open(Page.Settings) }, Modifier.size(48.dp).semantics { contentDescription = "Account and settings" }) { Avatar(44.dp) }
             }

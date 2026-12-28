@@ -52,7 +52,7 @@ fun SearchScreen() {
         if (query.isEmpty() && settings.searches.isEmpty()) return@Column Message(Icons.Rounded.Search, "Find something to play", "Search for a song, album, artist or playlist.")
         if (query.isEmpty()) return@Column LazyColumn(contentPadding = PaddingValues(bottom = LocalDock.current)) {
             item {
-                Row(Modifier.fillMaxWidth().padding(end = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(end = 12.dp), Arrangement.SpaceBetween, Alignment.Bottom) {
                     SectionTitle("Recent searches")
                     DialogButton("Clear") { Settings.change(settings.copy(searches = emptyList())) }
                 }

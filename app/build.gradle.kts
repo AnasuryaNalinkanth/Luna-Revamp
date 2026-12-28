@@ -19,8 +19,8 @@ android {
         applicationId = "app.luna.player"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "2.0.0-alpha.7"
+        versionCode = 8
+        versionName = "2.0.0-alpha.8"
     }
 
     if (signing != null) {

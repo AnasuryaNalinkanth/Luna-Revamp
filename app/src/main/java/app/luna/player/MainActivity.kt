@@ -148,6 +148,7 @@ private fun App() {
                         Page.Liked -> LikedScreen()
                         Page.Downloaded -> DownloadsScreen()
                         Page.Settings -> SettingsScreen()
+                        Page.SignIn -> SignInScreen()
                     }
                 }
             }

@@ -24,6 +24,7 @@ import com.metrolist.innertubex.pages.SongItem
 import com.metrolist.innertubex.pages.YTItem
 import com.metrolist.innertubex.pages.albumPage
 import com.metrolist.innertubex.pages.artistPage
+import com.metrolist.innertubex.pages.browsePage
 import com.metrolist.innertubex.pages.home
 import com.metrolist.innertubex.pages.moreItems
 import com.metrolist.innertubex.pages.moreSections
@@ -32,6 +33,9 @@ import com.metrolist.innertubex.pages.searchPage
 import com.metrolist.innertubex.pages.watchQueue
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.json.Json
 import java.io.IOException
 import java.net.SocketException
 import java.net.SocketTimeoutException
@@ -44,6 +48,8 @@ import kotlin.time.Duration.Companion.minutes
 /** Everything Luna asks YouTube for. One instance for the life of the app, because it learns which clients work. */
 object YouTube {
     private val http = HttpClient(OkHttp)
+    /** The library prepares its own anonymous client this way, but expects the app to do it for a signed-in one. */
+    private val accountHttp by lazy { http.config { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } } }
     // Messages only: event details can hold signed links.
     private val logger = InnerTubeLogger { if (it.level >= InnerTubeLogLevel.WARN) Log.w("LunaYouTube", "${it.tag}: ${it.message}") }
 
@@ -120,13 +126,46 @@ object YouTube {
     }
 
     // shortcut: at most about 2,000 songs of a playlist, load while scrolling if longer ones matter
-    private suspend fun rest(first: PageContinuation?): List<YTItem> = buildList {
+    private suspend fun rest(first: PageContinuation?, tube: InnerTube = this.tube, pages: Int = 20): List<YTItem> = buildList {
         var next = first
-        repeat(20) {
-            val page = tube.moreItems(next ?: return@buildList, false)
+        repeat(pages) {
+            val page = tube.moreItems(next ?: return@buildList, tube !== this@YouTube.tube)
             addAll(page.items)
             next = page.continuation
         }
+    }
+
+    /**
+     * Reads the library of the account [cookie] belongs to. It gets a connection of its own that is dropped afterwards, so
+     * the account can never end up on a search or a stream.
+     */
+    suspend fun library(cookie: String, onStep: (String) -> Unit): Found {
+        val account = InnerTube(accountHttp, logger = logger).also { it.cookie = cookie }
+        suspend fun shelf(id: String): List<YTItem> {
+            val page = account.browsePage(id, null, true) ?: return emptyList() // nothing saved here
+            return page.sections.flatMap { it.items + rest(it.continuation, account) } + buildList {
+                var next = page.continuation
+                repeat(MANY_PAGES) {
+                    val more = account.moreSections(next ?: return@buildList, true) ?: return@buildList
+                    more.sections.forEach { addAll(it.items) }
+                    next = more.continuation
+                }
+            }
+        }
+        suspend fun songs(playlist: String) = account.playlistPage(playlist, true)
+            ?.run { items.items + rest(items.continuation, account, MANY_PAGES) }.orEmpty().filterIsInstance<SongItem>().map { it.toSong() }.distinctBy { it.id }
+
+        onStep("Reading your likes…")
+        val liked = songs("LM")
+        onStep("Reading your albums and artists…")
+        val saved = (shelf("FEmusic_liked_albums").filterIsInstance<AlbumItem>() + shelf("FEmusic_library_corpus_artists").filterIsInstance<ArtistItem>())
+            .mapNotNull { it.toMusicItem() as? Collection }.distinctBy { it.id }
+        val lists = shelf("FEmusic_liked_playlists").filterIsInstance<PlaylistItem>().filter { it.playlistId != "LM" && it.playlistId != "SE" }.distinctBy { it.playlistId }
+        val playlists = lists.mapIndexed { index, list ->
+            onStep("Reading playlist ${index + 1} of ${lists.size}…")
+            FoundPlaylist(list.playlistId, list.title, songs(list.playlistId))
+        }.filter { it.songs.isNotEmpty() }
+        return Found(liked, saved, playlists)
     }
 
     suspend fun prewarm() = session.extractor.prewarm()
@@ -175,6 +214,8 @@ object YouTube {
         rejected.merge(videoId, setOf(failed.profileId), Set<String>::plus)
     }
 }
+
+private const val MANY_PAGES = 100 // about 10,000 songs
 
 private class NoAnswer : IOException("YouTube returned nothing for this page")
 

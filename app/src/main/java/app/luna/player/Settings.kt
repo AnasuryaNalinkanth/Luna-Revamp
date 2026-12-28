@@ -16,6 +16,8 @@ object Settings {
     data class Values(
         val autoSkip: Boolean = true,
         val hideAi: Boolean = false,
+        /** Home offers to bring in a YouTube Music library until the listener says no. */
+        val offerImport: Boolean = true,
         val streaming: AudioQuality = AudioQuality.AUTO,
         val downloading: AudioQuality = AudioQuality.HIGH,
         val transition: Transition = Transition.OFF,

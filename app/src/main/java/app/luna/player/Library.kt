@@ -67,6 +67,28 @@ object Library {
 
     fun renamePlaylist(id: Long, name: String) = change { db.update("playlists", values("name" to name), "id = $id", null) }
 
+    /**
+     * Adds what is not in Luna yet, and removes nothing. A playlist copied before gets its new songs.
+     * shortcut: anything removed in Luna but still in the account comes back, keep a list of removals if that annoys.
+     */
+    fun import(found: Found) = change {
+        val now = System.currentTimeMillis()
+        found.liked.forEachIndexed { index, song ->
+            save(song)
+            addNew("likes", values("songId" to song.id, "at" to now - index))
+        }
+        found.saved.forEachIndexed { index, item ->
+            addNew("saved", values("id" to item.id, "json" to lunaJson.encodeToString(item), "at" to now - index))
+        }
+        found.playlists.asReversed().forEach { list ->
+            val id = read("SELECT id FROM playlists WHERE source = ?", list.id) { it.getLong(0) }.firstOrNull()
+                ?: db.insertOrThrow("playlists", null, values("name" to list.name, "source" to list.id))
+            list.songs.forEach { add(id, it) }
+        }
+    }
+
+    private fun addNew(table: String, row: ContentValues) = db.insertWithOnConflict(table, null, row, SQLiteDatabase.CONFLICT_IGNORE)
+
     fun setMix(id: Long, mix: PlaylistMix) = change { db.update("playlists", values("mix" to lunaJson.encodeToString(mix)), "id = $id", null) }
 
     fun deletePlaylist(id: Long) = change {
@@ -116,26 +138,27 @@ object Library {
 
     private fun songs(from: String) = read("SELECT json FROM $from") { lunaJson.decodeFromString<Song>(it.getString(0)) }
 
-    private fun <T> read(sql: String, row: (Cursor) -> T): List<T> =
-        db.rawQuery(sql, null).use { rows -> buildList { while (rows.moveToNext()) add(row(rows)) } }
+    private fun <T> read(sql: String, vararg args: String, row: (Cursor) -> T): List<T> =
+        db.rawQuery(sql, args).use { rows -> buildList { while (rows.moveToNext()) add(row(rows)) } }
 
     private fun values(vararg pairs: Pair<String, Any>) = ContentValues().apply {
         pairs.forEach { (name, value) -> if (value is Long) put(name, value) else put(name, value.toString()) }
     }
 
     /** Songs and albums are kept as JSON, so new fields do not need a new table layout. */
-    private class Tables(context: Context) : SQLiteOpenHelper(context, "library.db", null, 2) {
+    private class Tables(context: Context) : SQLiteOpenHelper(context, "library.db", null, 3) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE songs (id TEXT PRIMARY KEY, json TEXT NOT NULL)")
             db.execSQL("CREATE TABLE likes (songId TEXT PRIMARY KEY, at INTEGER NOT NULL)")
             db.execSQL("CREATE TABLE history (songId TEXT PRIMARY KEY, at INTEGER NOT NULL)")
             db.execSQL("CREATE TABLE saved (id TEXT PRIMARY KEY, json TEXT NOT NULL, at INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE playlists (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, mix TEXT)")
+            db.execSQL("CREATE TABLE playlists (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, mix TEXT, source TEXT)")
             db.execSQL("CREATE TABLE playlist_songs (playlistId INTEGER, songId TEXT, position INTEGER, PRIMARY KEY (playlistId, songId))")
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if (oldVersion < 2) db.execSQL("ALTER TABLE playlists ADD COLUMN mix TEXT")
+            if (oldVersion < 3) db.execSQL("ALTER TABLE playlists ADD COLUMN source TEXT") // its ID on YouTube Music, when it was copied from there
         }
     }
 }

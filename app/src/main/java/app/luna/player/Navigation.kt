@@ -9,6 +9,7 @@ sealed interface Page {
     @Serializable data object Liked : Page
     @Serializable data object Downloaded : Page
     @Serializable data object Settings : Page
+    @Serializable data object SignIn : Page
 }
 
 /** Which tab is showing, and the pages opened on top of each. Every tab keeps its own, so switching never loses your place. */

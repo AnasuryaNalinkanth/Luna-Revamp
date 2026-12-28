@@ -33,6 +33,7 @@ class LunaApp : Application() {
         AiArtists.init(this)
         BrokenSongs.init(this)
         Library.init(this)
+        Account.init(this)
         Downloads.init(this)
     }
 }

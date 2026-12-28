@@ -29,6 +29,7 @@ fun SettingsScreen() = Column(Modifier.fillMaxSize()) {
     BackBar()
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         Text("Settings", Modifier.padding(start = 20.dp), style = MaterialTheme.typography.headlineLarge)
+        AccountSettings()
         SectionTitle("Sound")
         Quality("Streaming quality", now.streaming) { Settings.change(now.copy(streaming = it)) }
         Quality("Download quality", now.downloading) { Settings.change(now.copy(downloading = it)) }
@@ -52,6 +53,19 @@ fun SettingsScreen() = Column(Modifier.fillMaxSize()) {
         SettingRow("AI artist list", "From Ammit, with data from Soul Over AI and loved.music (CC BY 4.0) and others", { links.openUri("https://github.com/AnasuryaNalinkanth/Luna-Revamp/blob/main/app/src/main/res/raw/ai_artists.txt") })
         SettingRow("Source code", "Luna is free software under the GPL-3.0", { links.openUri("https://github.com/AnasuryaNalinkanth/Luna-Revamp") })
     }
+}
+
+@Composable
+private fun AccountSettings() {
+    val luna = LocalLuna.current
+    val account by Account.state.collectAsStateWithLifecycle()
+    SectionTitle("YouTube Music")
+    when (val now = account) {
+        Account.State.SignedOut -> SettingRow("Bring your music", "Copy your likes, albums and playlists into Luna", { luna.open(Page.SignIn) })
+        is Account.State.Importing -> SettingRow("Bringing in your music", now.step, {}) { CircularProgressIndicator(Modifier.size(24.dp)) }
+        is Account.State.SignedIn -> SettingRow("Refresh from YouTube Music", now.about, Account::import)
+    }
+    if (account != Account.State.SignedOut) SettingRow("Sign out", "Forgets the sign-in. Copied music stays.", Account::signOut)
 }
 
 @Composable

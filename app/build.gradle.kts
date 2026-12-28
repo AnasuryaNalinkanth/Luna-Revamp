@@ -55,6 +55,8 @@ dependencies {
     implementation("androidx.media3:media3-session:1.11.2")
     implementation("com.github.MetrolistGroup.innertubex:innertubex:v0.14.0")
     implementation("io.ktor:ktor-client-okhttp:3.6.2")
+    implementation("io.ktor:ktor-client-content-negotiation:3.6.2")
+    implementation("io.ktor:ktor-serialization-kotlinx-json:3.6.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
     testImplementation("junit:junit:4.13.2")

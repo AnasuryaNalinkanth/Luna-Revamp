@@ -8,8 +8,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -24,6 +26,8 @@ import java.time.LocalTime
 fun HomeScreen() {
     val luna = LocalLuna.current
     val recent by Library.recent.collectAsStateWithLifecycle()
+    val settings by Settings.now.collectAsStateWithLifecycle()
+    val account by Account.state.collectAsStateWithLifecycle()
     val home = rememberLoaded("home") { YouTube.home() }
     Box {
         NightSky(Modifier.height(320.dp))
@@ -34,6 +38,7 @@ fun HomeScreen() {
                     IconAction(Icons.Rounded.Settings, "Settings", { luna.open(Page.Settings) }, tint = Night.moon)
                 }
             }
+            if (settings.offerImport && account == Account.State.SignedOut) item { ImportOffer() }
             if (recent.isNotEmpty()) item { RecentGrid(recent.take(6)) }
             when (home) {
                 is Loaded.Loading -> item { ShelvesPlaceholder() }
@@ -41,6 +46,20 @@ fun HomeScreen() {
                 is Loaded.Done -> items(home.value) { ShelfRow(it.copy(items = AiArtists.allowed(it.items))) }
             }
         }
+    }
+}
+
+/** Shown on Home until the listener signs in or skips it. Settings always has it. */
+@Composable
+private fun ImportOffer() = Column(
+    Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Night.moon.copy(alpha = 0.09f)).padding(16.dp),
+) {
+    val luna = LocalLuna.current
+    Text("Already use YouTube Music?", style = MaterialTheme.typography.titleMedium)
+    Text("Bring your likes, albums and playlists into Luna.", Modifier.padding(top = 4.dp, bottom = 8.dp), color = Night.quiet)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button({ luna.open(Page.SignIn) }) { Text("Bring my music") }
+        TextButton({ Settings.change(Settings.now.value.copy(offerImport = false)) }) { Text("Skip") }
     }
 }
 

@@ -8,15 +8,19 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.ContentMetadata
+import androidx.media3.datasource.cache.ContentMetadataMutations
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 
 /**
  * Plays `luna:<videoId>`. The YouTube link is looked up when bytes are needed, so queued songs never hold stale links.
  * Bytes are requested in pieces because YouTube slows down or refuses open-ended requests.
+ * [downloads] is set only when the bytes are being saved.
  */
 @OptIn(UnstableApi::class)
-class YouTubeDataSource(private val http: HttpDataSource) : BaseDataSource(true) {
+class YouTubeDataSource(private val http: HttpDataSource, private val downloads: Cache? = null) : BaseDataSource(true) {
     private var opened: Uri? = null
     private var spec: DataSpec? = null
     private var position = 0L
@@ -37,6 +41,7 @@ class YouTubeDataSource(private val http: HttpDataSource) : BaseDataSource(true)
             throw IOException(e.message, e)
         }
         val total = stream.contentLengthBytes ?: throw IOException("YouTube did not give the song's size")
+        downloads?.let { keepOneEncoding(it, dataSpec.key ?: dataSpec.uri.toString(), "${stream.itag}/$total") }
         spec = dataSpec.buildUpon().setUri(stream.audioUrl).setHttpRequestHeaders(stream.headers).build()
         pieceSize = stream.rangeChunkSizeBytes.coerceAtLeast(64 * 1024)
         position = dataSpec.position
@@ -45,6 +50,19 @@ class YouTubeDataSource(private val http: HttpDataSource) : BaseDataSource(true)
         opened = dataSpec.uri
         transferStarted(dataSpec)
         return end - position
+    }
+
+    /** YouTube may offer a different encoding when a download resumes. Joining the two would corrupt the file, so start over. */
+    private fun keepOneEncoding(cache: Cache, key: String, encoding: String) {
+        val saved = cache.getContentMetadata(key).get(ENCODING, null as String?)
+        if (saved == encoding) return
+        val changes = ContentMetadataMutations().set(ENCODING, encoding)
+        if (saved != null) {
+            cache.removeResource(key)
+            changes.remove(ContentMetadata.KEY_CONTENT_LENGTH)
+        }
+        cache.applyContentMetadataMutations(key, changes)
+        if (saved != null) throw IOException("The song's encoding changed, so its download restarts")
     }
 
     private fun openPiece(videoId: String) {
@@ -80,9 +98,13 @@ class YouTubeDataSource(private val http: HttpDataSource) : BaseDataSource(true)
         opened = null
     }
 
-    class Factory : androidx.media3.datasource.DataSource.Factory {
+    class Factory(private val downloads: Cache? = null) : androidx.media3.datasource.DataSource.Factory {
         private val http = DefaultHttpDataSource.Factory()
-        override fun createDataSource() = YouTubeDataSource(http.createDataSource())
+        override fun createDataSource() = YouTubeDataSource(http.createDataSource(), downloads)
+    }
+
+    private companion object {
+        const val ENCODING = "luna_encoding"
     }
 }
 

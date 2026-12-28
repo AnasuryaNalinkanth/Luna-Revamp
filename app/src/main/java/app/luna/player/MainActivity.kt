@@ -11,26 +11,28 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import com.metrolist.innertubex.pages.SongItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -47,22 +49,68 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) Downloads.resume(this)
         setContent { MaterialTheme(LunaColors) { Surface(Modifier.fillMaxSize()) { TestScreen() } } }
     }
 }
 
-/** Plain on purpose: this screen only proves that search and streaming work. The real design comes later. */
+/** Plain on purpose: these screens only prove that the parts work. The real design comes later. */
 @Composable
 private fun TestScreen() {
+    val player = rememberPlayer()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val downloads by Downloads.songs.collectAsStateWithLifecycle()
+    val busy = downloads.values.any { it.state == SongDownload.State.DOWNLOADING }
+    LaunchedEffect(busy) {
+        while (busy) {
+            delay(500)
+            Downloads.refresh()
+        }
+    }
+
+    // Focusable so focus returns here, not to the search box, when the app comes back to the front.
+    Column(Modifier.safeDrawingPadding().focusable()) {
+        PrimaryTabRow(tab) {
+            listOf("Search", "Queue", "Downloads").forEachIndexed { index, name ->
+                Tab(tab == index, { tab = index }, text = { Text(name) })
+            }
+        }
+        Box(Modifier.weight(1f)) {
+            // Search stays in place so its results are still there after a look at the queue.
+            val results = remember { mutableStateOf(emptyList<Song>()) }
+            val query = rememberSaveable { mutableStateOf("") }
+            when (tab) {
+                0 -> SearchTab(player, downloads, query, results)
+                1 -> player?.let { QueueTab(it, downloads) }
+                else -> DownloadsTab(player, downloads.values.toList())
+            }
+        }
+        player?.let { PlayerBar(it) }
+    }
+}
+
+@Composable
+private fun SearchTab(
+    player: Player?,
+    downloads: Map<String, SongDownload>,
+    queryState: MutableState<String>,
+    results: MutableState<List<Song>>,
+) {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
-    val player = rememberPlayer()
-    var query by remember { mutableStateOf("") }
-    var songs by remember { mutableStateOf(emptyList<SongItem>()) }
+    var query by queryState
     var message by remember { mutableStateOf<String?>(null) }
     var searching by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) { runCatching { YouTube.prewarm() } }
+    LaunchedEffect(Unit) {
+        try {
+            YouTube.prewarm()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Only a head start. A real problem shows up when searching or playing.
+        }
+    }
 
     fun search() {
         if (query.isBlank() || searching) return
@@ -71,8 +119,8 @@ private fun TestScreen() {
             searching = true
             message = null
             try {
-                songs = YouTube.searchSongs(query)
-                if (songs.isEmpty()) message = "No songs found"
+                results.value = YouTube.searchSongs(query)
+                if (results.value.isEmpty()) message = "No songs found"
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -82,8 +130,7 @@ private fun TestScreen() {
         }
     }
 
-    // Focusable so focus returns here, not to the search box, when the app comes back to the front.
-    Column(Modifier.safeDrawingPadding().focusable()) {
+    Column {
         OutlinedTextField(
             query, { query = it }, Modifier.fillMaxWidth().padding(16.dp),
             label = { Text("Search songs") }, singleLine = true,
@@ -92,31 +139,152 @@ private fun TestScreen() {
         )
         if (searching) LinearProgressIndicator(Modifier.fillMaxWidth())
         message?.let { Text(it, Modifier.padding(16.dp)) }
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn {
+            // Playing one result starts a queue of similar songs, not the other search results.
+            items(results.value) { song ->
+                SongRow(song, downloads[song.id], player, onClick = { player?.playSongs(listOf(song), 0) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun QueueTab(player: Player, downloads: Map<String, SongDownload>) {
+    var songs by remember { mutableStateOf(player.queue()) }
+    var current by remember { mutableIntStateOf(player.currentMediaItemIndex) }
+    var repeat by remember { mutableIntStateOf(player.repeatMode) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.contains(Player.EVENT_TIMELINE_CHANGED)) songs = player.queue()
+                current = player.currentMediaItemIndex
+                repeat = player.repeatMode
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+
+    Column {
+        Row(Modifier.padding(horizontal = 8.dp)) {
+            TextButton({ player.shuffleUpcoming() }, enabled = songs.size - current > 2) { Text("Shuffle") }
+            TextButton({
+                player.repeatMode = when (repeat) {
+                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                    else -> Player.REPEAT_MODE_OFF
+                }
+            }) {
+                Text("Repeat: " + when (repeat) { Player.REPEAT_MODE_OFF -> "off"; Player.REPEAT_MODE_ALL -> "all"; else -> "one" })
+            }
+        }
+        if (songs.isEmpty()) Text("Nothing queued yet", Modifier.padding(16.dp))
+        LazyColumn {
             itemsIndexed(songs) { index, song ->
-                ListItem(
-                    headlineContent = { Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = { Text(song.artists.joinToString { it.name }, maxLines = 1) },
-                    modifier = Modifier.clickable(enabled = player != null) {
-                        player?.run {
-                            setMediaItems(songs.map(::mediaItem), index, 0)
-                            prepare()
-                            play()
-                        }
+                SongRow(
+                    song, downloads[song.id], player,
+                    onClick = {
+                        player.seekToDefaultPosition(index)
+                        player.prepare()
+                        player.play()
+                    },
+                    playing = index == current,
+                    queueActions = buildList {
+                        if (index > 0) add("Move up" to { player.moveMediaItem(index, index - 1) })
+                        if (index < songs.lastIndex) add("Move down" to { player.moveMediaItem(index, index + 1) })
+                        add("Remove from queue" to { player.removeMediaItem(index) })
                     },
                 )
             }
         }
-        player?.let { PlayerBar(it) }
     }
 }
 
-private fun mediaItem(song: SongItem) = MediaItem.Builder()
-    .setMediaId(song.id)
-    .setUri("luna:${song.id}")
-    .setMediaMetadata(
-        MediaMetadata.Builder().setTitle(song.title).setArtist(song.artists.joinToString { it.name }).build(),
-    ).build()
+@Composable
+private fun DownloadsTab(player: Player?, downloads: List<SongDownload>) {
+    if (downloads.isEmpty()) Text("No downloads yet", Modifier.padding(16.dp))
+    val done = downloads.filter { it.state == SongDownload.State.DONE }.map { it.song }
+    LazyColumn {
+        items(downloads, key = { it.song.id }) { download ->
+            SongRow(
+                download.song, download, player,
+                onClick = done.indexOf(download.song).takeIf { it >= 0 }?.let { { player?.playSongs(done, it) } },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SongRow(
+    song: Song,
+    download: SongDownload?,
+    player: Player?,
+    onClick: (() -> Unit)?,
+    playing: Boolean = false,
+    queueActions: List<Pair<String, () -> Unit>> = emptyList(),
+) {
+    val context = LocalContext.current
+    var open by remember { mutableStateOf(false) }
+    val status = when (download?.state) {
+        null -> null
+        SongDownload.State.WAITING -> if (download.percent > 0) "Paused at ${download.percent}%" else "Waiting to download"
+        SongDownload.State.DOWNLOADING -> "Downloading ${download.percent}%"
+        SongDownload.State.DONE -> "Downloaded"
+        SongDownload.State.FAILED -> "Download failed"
+    }
+    val actions = queueActions + buildList {
+        if (player != null && queueActions.isEmpty()) {
+            add("Play next" to { player.addMediaItem(player.currentMediaItemIndex + 1, song.toMediaItem()) })
+            add("Add to queue" to { player.addMediaItem(song.toMediaItem()) })
+        }
+        when (download?.state) {
+            null -> add("Download" to { Downloads.add(context, song) })
+            SongDownload.State.FAILED -> {
+                add("Retry download" to { Downloads.add(context, song) })
+                add("Remove download" to { Downloads.remove(context, song.id) })
+            }
+            SongDownload.State.DONE -> add("Remove download" to { Downloads.remove(context, song.id) })
+            else -> add("Cancel download" to { Downloads.remove(context, song.id) })
+        }
+    }
+    ListItem(
+        headlineContent = {
+            Text(
+                song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (playing) MaterialTheme.colorScheme.primary else Color.Unspecified,
+            )
+        },
+        supportingContent = { Text(listOfNotNull(song.artist, status).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        trailingContent = {
+            Box {
+                TextButton({ open = true }, Modifier.semantics { contentDescription = "Options for ${song.title}" }) { Text("⋮") }
+                DropdownMenu(open, { open = false }) {
+                    actions.forEach { (name, action) ->
+                        DropdownMenuItem({ Text(name) }, {
+                            open = false
+                            action()
+                        })
+                    }
+                }
+            }
+        },
+        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+    )
+}
+
+private fun Player.queue() = List(mediaItemCount) { getMediaItemAt(it).toSong() }
+
+private fun Player.playSongs(songs: List<Song>, index: Int) {
+    setMediaItems(songs.map(Song::toMediaItem), index, 0)
+    prepare()
+    play()
+}
+
+/** Reorders the queue itself, so what the queue shows is what plays. */
+private fun Player.shuffleUpcoming() {
+    val next = currentMediaItemIndex + 1
+    replaceMediaItems(next, mediaItemCount, (next until mediaItemCount).map(::getMediaItemAt).shuffled())
+}
 
 @Composable
 private fun rememberPlayer(): Player? {
@@ -141,19 +309,19 @@ private fun PlayerBar(player: Player) {
     DisposableEffect(player) {
         var waitingSince = 0L
         val listener = object : Player.Listener {
-            override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) { title = mediaMetadata.title }
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                state = playbackState
-                if (playbackState == Player.STATE_BUFFERING) waitingSince = SystemClock.elapsedRealtime()
-            }
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                playing = isPlaying
-                if (isPlaying && waitingSince > 0) {
+            override fun onEvents(player: Player, events: Player.Events) {
+                title = player.mediaMetadata.title
+                playing = player.isPlaying
+                error = player.playerError
+                if (state != player.playbackState) {
+                    state = player.playbackState
+                    if (state == Player.STATE_BUFFERING) waitingSince = SystemClock.elapsedRealtime()
+                }
+                if (playing && waitingSince > 0) {
                     Log.i("LunaPlayer", "sound after ${SystemClock.elapsedRealtime() - waitingSince} ms")
                     waitingSince = 0
                 }
             }
-            override fun onPlayerErrorChanged(e: PlaybackException?) { error = e }
         }
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
@@ -168,8 +336,13 @@ private fun PlayerBar(player: Player) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ player.seekToPrevious() }) { Text("Previous") }
                 Button({
-                    if (error != null) player.prepare()
-                    if (playing) player.pause() else player.play()
+                    if (playing) {
+                        player.pause()
+                    } else {
+                        if (state == Player.STATE_IDLE) player.prepare() // after an error, or a queue restored at launch
+                        if (state == Player.STATE_ENDED) player.seekToDefaultPosition()
+                        player.play()
+                    }
                 }) {
                     Text(if (error != null) "Retry" else if (playing) "Pause" else if (state == Player.STATE_BUFFERING) "Loading" else "Play")
                 }

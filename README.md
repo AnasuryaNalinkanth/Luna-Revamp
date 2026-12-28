@@ -2,7 +2,7 @@
 
 An open source music player for Android, rebuilt from scratch in Kotlin.
 
-**Status:** early test build. It searches for songs and streams them, with background playback. The full design, library, downloads and song mixing come next.
+**Status:** early test build. It searches for songs, streams them in the background, keeps a queue and downloads songs for offline listening. The full design, library and song mixing come next.
 
 ## Build it
 

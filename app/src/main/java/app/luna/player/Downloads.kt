@@ -1,0 +1,126 @@
+package app.luna.player
+
+import android.app.Application
+import android.app.Notification
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.NoOpCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.offline.Download
+import androidx.media3.exoplayer.offline.DownloadManager
+import androidx.media3.exoplayer.offline.DownloadNotificationHelper
+import androidx.media3.exoplayer.offline.DownloadRequest
+import androidx.media3.exoplayer.offline.DownloadService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.concurrent.Executors
+
+class LunaApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Downloads.init(this)
+    }
+}
+
+data class SongDownload(val song: Song, val state: State, val percent: Int) {
+    enum class State { WAITING, DOWNLOADING, DONE, FAILED }
+}
+
+/** Media3 does the downloading: it resumes after a dropped connection and only marks a song done when every byte is there. */
+@OptIn(UnstableApi::class)
+object Downloads {
+    lateinit var manager: DownloadManager
+        private set
+    lateinit var cache: Cache
+        private set
+
+    private val scope = MainScope()
+    private val _songs = MutableStateFlow<Map<String, SongDownload>>(emptyMap())
+
+    /** Every download by song ID, oldest first. */
+    val songs: StateFlow<Map<String, SongDownload>> = _songs
+
+    fun init(context: Context) {
+        val database = StandaloneDatabaseProvider(context)
+        cache = SimpleCache(File(context.filesDir, "downloads"), NoOpCacheEvictor(), database)
+        manager = DownloadManager(context, database, cache, YouTubeDataSource.Factory(cache), Executors.newFixedThreadPool(2))
+        manager.maxParallelDownloads = 2
+        manager.addListener(object : DownloadManager.Listener {
+            override fun onInitialized(downloadManager: DownloadManager) = refresh()
+            override fun onDownloadChanged(downloadManager: DownloadManager, download: Download, finalException: Exception?) = refresh()
+            override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) = refresh()
+        })
+        refresh()
+    }
+
+    fun add(context: Context, song: Song) {
+        val request = DownloadRequest.Builder(song.id, songUri(song.id)).setData(lunaJson.encodeToString(song).toByteArray()).build()
+        DownloadService.sendAddDownload(context, SongDownloadService::class.java, request, false)
+    }
+
+    fun remove(context: Context, songId: String) =
+        DownloadService.sendRemoveDownload(context, SongDownloadService::class.java, songId, false)
+
+    /** Carries on with anything left unfinished when the app was last closed. */
+    fun resume(context: Context) = DownloadService.start(context, SongDownloadService::class.java)
+
+    /** Safe on any thread. */
+    fun isDone(songId: String) = manager.downloadIndex.getDownload(songId)?.state == Download.STATE_COMPLETED
+
+    /** Call on the main thread. Progress has no callback, so the screen calls this while something is downloading. */
+    fun refresh() {
+        val live = manager.currentDownloads.associateBy { it.request.id }
+        scope.launch {
+            _songs.value = withContext(Dispatchers.IO) {
+                buildMap {
+                    manager.downloadIndex.getDownloads().use { rows ->
+                        while (rows.moveToNext()) {
+                            val download = rows.download.let { live[it.request.id] ?: it }
+                            if (download.state != Download.STATE_REMOVING) put(download.request.id, download.toSongDownload())
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun Download.toSongDownload() = SongDownload(
+        runCatching { lunaJson.decodeFromString<Song>(request.data.decodeToString()) }.getOrElse { Song(request.id, request.id, "") },
+        when (state) {
+            Download.STATE_COMPLETED -> SongDownload.State.DONE
+            Download.STATE_FAILED -> SongDownload.State.FAILED
+            Download.STATE_DOWNLOADING -> SongDownload.State.DOWNLOADING
+            else -> SongDownload.State.WAITING
+        },
+        percentDownloaded.toInt().coerceAtLeast(0),
+    )
+}
+
+/** Keeps downloads going, with a progress notification, while Luna is in the background. */
+@OptIn(UnstableApi::class)
+class SongDownloadService : DownloadService(2, DEFAULT_FOREGROUND_NOTIFICATION_UPDATE_INTERVAL, CHANNEL, R.string.downloads, 0) {
+    override fun getDownloadManager() = Downloads.manager
+
+    // shortcut: downloads cut off by Android closing Luna continue when Luna is next opened, add a scheduler if that is too late
+    override fun getScheduler() = null
+
+    override fun getForegroundNotification(downloads: MutableList<Download>, notMetRequirements: Int): Notification {
+        val openApp = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        return DownloadNotificationHelper(this, CHANNEL)
+            .buildProgressNotification(this, android.R.drawable.stat_sys_download, openApp, null, downloads, notMetRequirements)
+    }
+
+    private companion object {
+        const val CHANNEL = "downloads"
+    }
+}

@@ -3,6 +3,7 @@ import java.util.Properties
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
 // The signing key lives outside this repository. Without it, release builds are unsigned.
@@ -18,8 +19,8 @@ android {
         applicationId = "app.luna.player"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "2.0.0-alpha.1"
+        versionCode = 2
+        versionName = "2.0.0-alpha.2"
     }
 
     if (signing != null) {
@@ -51,6 +52,7 @@ dependencies {
     implementation("androidx.media3:media3-session:1.11.2")
     implementation("com.github.MetrolistGroup.innertubex:innertubex:v0.14.0")
     implementation("io.ktor:ktor-client-okhttp:3.6.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
     testImplementation("junit:junit:4.13.2")
 }

@@ -1,6 +1,7 @@
 package app.luna.player
 
 import android.content.ComponentName
+import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -177,6 +178,8 @@ private fun QueueTab(player: Player, downloads: Map<String, SongDownload>) {
             }) {
                 Text("Repeat: " + when (repeat) { Player.REPEAT_MODE_OFF -> "off"; Player.REPEAT_MODE_ALL -> "all"; else -> "one" })
             }
+            val autoSkip by BrokenSongs.autoSkip.collectAsStateWithLifecycle()
+            TextButton({ BrokenSongs.setAutoSkip(!autoSkip) }) { Text("Skip broken: " + if (autoSkip) "on" else "off") }
         }
         if (songs.isEmpty()) Text("Nothing queued yet", Modifier.padding(16.dp))
         LazyColumn {
@@ -225,6 +228,10 @@ private fun SongRow(
 ) {
     val context = LocalContext.current
     var open by remember { mutableStateOf(false) }
+    var fixing by remember { mutableStateOf(false) }
+    val fixes by BrokenSongs.fixes.collectAsStateWithLifecycle()
+    val failed by BrokenSongs.failed.collectAsStateWithLifecycle()
+    val problem = if (song.id in failed) "Didn't play" else if (song.id in fixes) "Fixed" else null
     val status = when (download?.state) {
         null -> null
         SongDownload.State.WAITING -> if (download.percent > 0) "Paused at ${download.percent}%" else "Waiting to download"
@@ -246,6 +253,14 @@ private fun SongRow(
             SongDownload.State.DONE -> add("Remove download" to { Downloads.remove(context, song.id) })
             else -> add("Cancel download" to { Downloads.remove(context, song.id) })
         }
+        add("Fix song" to { fixing = true })
+        if (song.id in fixes) add("Use original version" to { applyFix(context, player, song, download, null) })
+    }
+    if (fixing) {
+        FixDialog(song, fixes[song.id], onDismiss = { fixing = false }) {
+            fixing = false
+            applyFix(context, player, song, download, it.id)
+        }
     }
     ListItem(
         headlineContent = {
@@ -254,7 +269,7 @@ private fun SongRow(
                 color = if (playing) MaterialTheme.colorScheme.primary else Color.Unspecified,
             )
         },
-        supportingContent = { Text(listOfNotNull(song.artist, status).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(listOfNotNull(problem, song.artist, status).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         trailingContent = {
             Box {
                 TextButton({ open = true }, Modifier.semantics { contentDescription = "Options for ${song.title}" }) { Text("⋮") }
@@ -270,6 +285,63 @@ private fun SongRow(
         },
         modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
     )
+}
+
+/** Other versions of a song to play in its place. The listener picks, because a wrong guess could be a cover or a live take. */
+@Composable
+private fun FixDialog(song: Song, currentFix: String?, onDismiss: () -> Unit, onPick: (Song) -> Unit) {
+    var versions by remember { mutableStateOf<List<Song>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(song.id) {
+        try {
+            versions = YouTube.searchSongs("${song.title} ${song.artist}").filter { it.id != song.id && it.id != currentFix }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = "Search failed: ${e.message}"
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onDismiss) { Text("Cancel") } },
+        title = { Text("Play another version") },
+        text = {
+            val found = versions
+            when {
+                error != null -> Text(error!!)
+                found == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                found.isEmpty() -> Text("No other versions found")
+                else -> LazyColumn {
+                    items(found) { version ->
+                        ListItem(
+                            headlineContent = { Text(version.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = { Text(version.artist, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            modifier = Modifier.clickable { onPick(version) },
+                        )
+                    }
+                }
+            }
+        },
+    )
+}
+
+/** Saves the fix, then rebuilds everything that still has the old address: the queue and any download. */
+private fun applyFix(context: Context, player: Player?, song: Song, download: SongDownload?, videoId: String?) {
+    BrokenSongs.fix(song.id, videoId)
+    if (player != null) {
+        val playing = player.currentMediaItem?.mediaId == song.id
+        for (index in 0 until player.mediaItemCount) {
+            if (player.getMediaItemAt(index).mediaId == song.id) player.replaceMediaItem(index, song.toMediaItem())
+        }
+        if (playing) {
+            player.prepare()
+            player.play()
+        }
+    }
+    if (download != null) {
+        Downloads.remove(context, song.id)
+        Downloads.add(context, song)
+    }
 }
 
 private fun Player.queue() = List(mediaItemCount) { getMediaItemAt(it).toSong() }

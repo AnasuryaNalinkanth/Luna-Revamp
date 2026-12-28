@@ -15,7 +15,7 @@ import kotlinx.coroutines.runBlocking
 import java.io.IOException
 
 /**
- * Plays `luna:<videoId>`. The YouTube link is looked up when bytes are needed, so queued songs never hold stale links.
+ * Plays the addresses made by [songUri]. The YouTube link is looked up when bytes are needed, so queued songs never hold stale links.
  * Bytes are requested in pieces because YouTube slows down or refuses open-ended requests.
  * [downloads] is set only when the bytes are being saved.
  */
@@ -29,7 +29,7 @@ class YouTubeDataSource(private val http: HttpDataSource, private val downloads:
     private var pieceSize = 0L
 
     override fun open(dataSpec: DataSpec): Long {
-        val videoId = dataSpec.uri.schemeSpecificPart
+        val videoId = videoIn(dataSpec.uri.schemeSpecificPart)
         transferInitializing(dataSpec)
         val stream = try {
             runBlocking { YouTube.stream(videoId) }
@@ -81,7 +81,7 @@ class YouTubeDataSource(private val http: HttpDataSource, private val downloads:
         if (position >= end) return C.RESULT_END_OF_INPUT
         if (position >= pieceEnd) {
             http.close()
-            openPiece(opened!!.schemeSpecificPart)
+            openPiece(videoIn(opened!!.schemeSpecificPart))
         }
         val read = http.read(buffer, offset, minOf(length.toLong(), pieceEnd - position).toInt())
         if (read == C.RESULT_END_OF_INPUT) throw IOException("The stream ended early")

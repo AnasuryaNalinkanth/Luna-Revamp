@@ -39,6 +39,7 @@ class PlaybackService : MediaSessionService() {
 
     /** The song was just chosen by the listener and has not made a sound yet. */
     private var justChosen = false
+    private var failuresInARow = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -47,7 +48,7 @@ class PlaybackService : MediaSessionService() {
             .setCache(Downloads.cache)
             .setUpstreamDataSourceFactory(YouTubeDataSource.Factory())
             .setCacheWriteDataSinkFactory(null)
-            .setCacheKeyFactory { if (Downloads.isDone(it.uri.schemeSpecificPart)) it.uri.toString() else "stream" }
+            .setCacheKeyFactory { if (Downloads.isDone(it.uri)) it.uri.toString() else "stream" }
         player = ExoPlayer.Builder(this, ProgressiveMediaSource.Factory(songs))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
@@ -67,15 +68,23 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 justChosen = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
+                if (justChosen) failuresInARow = 0
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) justChosen = false
+                if (!isPlaying) return
+                justChosen = false
+                failuresInARow = 0
+                player.currentMediaItem?.let { BrokenSongs.markPlayed(it.mediaId) }
             }
 
             override fun onPlayerError(error: PlaybackException) {
                 // A song the listener picked shows its error. Otherwise the music carries on with what is on the phone.
-                if (!justChosen && player.playWhenReady && isOffline()) playNextDownloaded()
+                val offline = isOffline()
+                if (!offline) player.currentMediaItem?.let { BrokenSongs.markFailed(it.mediaId) }
+                failuresInARow++
+                if (justChosen || !player.playWhenReady) return
+                if (offline) playNextDownloaded() else if (BrokenSongs.autoSkip.value) skipBroken()
             }
 
             override fun onEvents(player: Player, events: Player.Events) {
@@ -109,12 +118,17 @@ class PlaybackService : MediaSessionService() {
     /** Keeps the music going: when the last song starts, similar ones are added after it. */
     private fun addSimilarSongs() {
         val last = player.currentMediaItem?.mediaId ?: return
-        if (!player.isPlaying || player.hasNextMediaItem() || filling?.isActive == true) return
+        if (player.isPlaying && !player.hasNextMediaItem()) fillAfter(last)
+    }
+
+    private fun fillAfter(last: String) {
+        if (filling?.isActive == true) return
         filling = scope.launch {
             try {
                 val similar = YouTube.similarSongs(last)
                 if (player.currentMediaItem?.mediaId != last || player.hasNextMediaItem()) return@launch
                 addMissing(similar)
+                if (!player.hasNextMediaItem()) addMissing(downloaded()) // YouTube knows nothing similar
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -134,6 +148,20 @@ class PlaybackService : MediaSessionService() {
     private fun downloaded() = Downloads.songs.value.values.filter { it.state == SongDownload.State.DONE }.map { it.song }
 
     private fun isOffline() = getSystemService(ConnectivityManager::class.java).activeNetwork == null
+
+    private fun skipBroken() {
+        if (failuresInARow >= BrokenSongs.MAX_SKIPS) return
+        val broken = player.currentMediaItem?.mediaId ?: return
+        if (!player.hasNextMediaItem()) fillAfter(broken)
+        scope.launch {
+            filling?.join()
+            // The listener may have retried, paused or picked something else while similar songs were loading.
+            if (player.currentMediaItem?.mediaId != broken || player.playerError == null || !player.playWhenReady) return@launch
+            if (!player.hasNextMediaItem()) return@launch
+            player.seekToNextMediaItem()
+            player.prepare()
+        }
+    }
 
     private fun playNextDownloaded() {
         val songs = downloaded()

@@ -16,7 +16,16 @@ val lunaJson = Json { ignoreUnknownKeys = true }
 
 fun SongItem.toSong() = Song(id, title, artists.joinToString { it.name }, thumbnail)
 
-fun songUri(id: String): Uri = Uri.parse("luna:$id")
+/**
+ * `luna:<songId>`, or `luna:<songId>/<videoId>` when the song has been fixed. The replacement is part of the address,
+ * so a player or download that already started can never switch to another file halfway.
+ */
+fun songUri(id: String): Uri = Uri.parse(songAddress(id, BrokenSongs.fixes.value[id]))
+
+internal fun songAddress(id: String, fix: String?) = if (fix == null) "luna:$id" else "luna:$id/$fix"
+
+/** Which video to stream for the part of the address after `luna:`. */
+internal fun videoIn(address: String) = address.substringAfter('/')
 
 fun Song.toMediaItem(): MediaItem = MediaItem.Builder()
     .setMediaId(id)

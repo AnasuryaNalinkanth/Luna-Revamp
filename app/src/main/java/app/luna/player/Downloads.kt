@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
@@ -28,6 +29,7 @@ import java.util.concurrent.Executors
 class LunaApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        BrokenSongs.init(this)
         Downloads.init(this)
     }
 }
@@ -74,8 +76,9 @@ object Downloads {
     /** Carries on with anything left unfinished when the app was last closed. */
     fun resume(context: Context) = DownloadService.start(context, SongDownloadService::class.java)
 
-    /** Safe on any thread. */
-    fun isDone(songId: String) = manager.downloadIndex.getDownload(songId)?.state == Download.STATE_COMPLETED
+    /** Safe on any thread. False for a download of the version a fix has since replaced. */
+    fun isDone(uri: Uri) = manager.downloadIndex.getDownload(uri.schemeSpecificPart.substringBefore('/'))
+        ?.let { it.state == Download.STATE_COMPLETED && it.request.uri == uri } == true
 
     /** Call on the main thread. Progress has no callback, so the screen calls this while something is downloading. */
     fun refresh() {

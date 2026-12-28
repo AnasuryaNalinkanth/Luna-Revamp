@@ -1,0 +1,76 @@
+package app.luna.player
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+class RenderTest {
+    private val rate = 48000
+    private val around = rate * 3
+
+    /** Both sides the same: a short click every [everyMs], the first at 0. */
+    private fun clicks(everyMs: Double, seconds: Double) = ShortArray((seconds * rate).toInt() * 2) {
+        val ms = (it / 2) * 1000.0 / rate
+        val into = ms % everyMs
+        if (into < 4) (sin(2 * PI * 1000 * into / 1000) * 20000).toInt().toShort() else 0
+    }
+
+    private fun tone(hz: Double, seconds: Double, loud: Double) = ShortArray((seconds * rate).toInt() * 2) { (sin(2 * PI * hz * (it / 2) / rate) * loud * 32767).toInt().toShort() }
+
+    private fun level(sound: ShortArray, fromSecond: Double, seconds: Double): Double {
+        val part = sound.copyOfRange((fromSecond * rate).toInt() * 2, ((fromSecond + seconds) * rate).toInt() * 2)
+        return sqrt(part.sumOf { (it / 32768.0) * (it / 32768.0) } / part.size)
+    }
+
+    private fun starts(sound: ShortArray): List<Double> {
+        val found = mutableListOf<Double>()
+        for (i in sound.indices step 2) if (abs(sound[i].toInt()) > 3000 && (found.isEmpty() || i * 500.0 / rate - found.last() > 100)) found += i * 500.0 / rate
+        return found
+    }
+
+    @Test
+    fun aStretchedSongLandsOnTheOthersBeat() {
+        val found = starts(stretch(Stereo(clicks(600.0, 19.2), rate), 600f / 560, rate))
+        assertTrue("${found.size} clicks", found.size in 31..33)
+        val off = found.mapIndexed { i, at -> abs(at - i * 560) }
+        println("worst click ${off.max()} ms off")
+        assertTrue("$off", off.max() < 12)
+    }
+
+    @Test
+    fun onlyOneSongIsHeardOutsideTheMix() {
+        val old = tone(1000.0, 11.0, 0.2)
+        val new = ShortArray(11 * rate * 2)
+        for (volume in CustomMix.Volume.entries) for (eq in CustomMix.Eq.entries) {
+            val sound = render(old, new, around, rate, CustomMix(0.0, 0.0, 500.0, 1f, 4, volume, eq, CustomMix.Filter.SWEEP))
+            assertEquals(14 * rate * 2, sound.size)
+            assertEquals("$volume before", 0.1414, level(sound, 1.0, 1.0), 0.002)
+            assertEquals("$volume after", 0.0, level(sound, 11.1, 1.0), 0.0001)
+        }
+        for (filter in CustomMix.Filter.entries) {
+            val sound = render(ShortArray(old.size), tone(1000.0, 11.0, 0.2), around, rate, CustomMix(0.0, 0.0, 500.0, 1f, 4, CustomMix.Volume.FADE, CustomMix.Eq.ALL, filter))
+            assertEquals("$filter before", 0.0, level(sound, 0.0, 2.9), 0.0001)
+            assertEquals("$filter after", 0.1414, level(sound, 11.2, 1.0), 0.002)
+        }
+    }
+
+    @Test
+    fun theBassSwapsHalfway() {
+        val both = CustomMix(0.0, 0.0, 500.0, 1f, 4, CustomMix.Volume.OVERLAP, CustomMix.Eq.BASS_CENTRE)
+        val oldBass = render(tone(50.0, 11.0, 0.3), ShortArray(11 * rate * 2), around, rate, both)
+        val newBass = render(ShortArray(11 * rate * 2), tone(50.0, 11.0, 0.3), around, rate, both)
+        assertTrue(level(oldBass, 5.0, 1.0) > 0.2 && level(oldBass, 8.0, 1.0) < 0.02)
+        assertTrue(level(newBass, 5.0, 1.0) < 0.02 && level(newBass, 8.0, 1.0) > 0.2)
+    }
+
+    @Test
+    fun twoLoudSongsDoNotDistort() {
+        val sound = render(tone(300.0, 11.0, 0.95), tone(300.0, 11.0, 0.95), around, rate, CustomMix(0.0, 0.0, 500.0, 1f, 4, CustomMix.Volume.OVERLAP))
+        assertTrue(sound.maxOf { abs(it.toInt()) } <= 32600)
+        assertEquals(0.95 / sqrt(2.0), level(sound, 1.0, 1.0), 0.01)
+    }
+}

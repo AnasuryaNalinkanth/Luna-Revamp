@@ -145,6 +145,7 @@ private fun App() {
                         }
                         is Page.Details -> DetailsScreen(page.item)
                         is Page.MyPlaylist -> PlaylistScreen(page.id)
+                        is Page.MixEditor -> MixEditorScreen(page)
                         Page.Liked -> LikedScreen()
                         Page.Downloaded -> DownloadsScreen()
                         Page.Settings -> SettingsScreen()
@@ -152,7 +153,7 @@ private fun App() {
                     }
                 }
             }
-            if (player?.song != null) MiniPlayer(player) { playerOpen = true }
+            if (player?.song != null && navigation.page !is Page.MixEditor) MiniPlayer(player) { playerOpen = true }
             NavigationBar(navigation.tab) { go(navigation.switchTo(it)) }
         }
         AnimatedVisibility(

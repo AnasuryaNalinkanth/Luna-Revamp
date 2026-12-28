@@ -102,7 +102,7 @@ fun SectionTitle(text: String, modifier: Modifier = Modifier) =
 
 /** One song in any list. Tapping plays it, holding it or tapping the dots opens its menu, and pulling it right queues it. */
 @Composable
-fun SongRow(song: Song, onClick: () -> Unit, modifier: Modifier = Modifier, menu: SongMenu = SongMenu(song), current: Boolean? = null) {
+fun SongRow(song: Song, onClick: () -> Unit, modifier: Modifier = Modifier, menu: SongMenu = SongMenu(song), current: Boolean? = null, note: String? = null) {
     val luna = LocalLuna.current
     val downloads by Downloads.songs.collectAsStateWithLifecycle()
     val failed by BrokenSongs.failed.collectAsStateWithLifecycle()
@@ -123,7 +123,7 @@ fun SongRow(song: Song, onClick: () -> Unit, modifier: Modifier = Modifier, menu
                 val problem = failed[song.id]
                 if (problem == null) DownloadMark(download)
                 Text(
-                    if (problem != null) "Didn't play: $problem" else song.artist,
+                    if (problem != null) "Didn't play: $problem" else listOfNotNull(note, song.artist).joinToString(" · "),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
                     color = if (problem != null) Night.warning else Night.quiet,
                 )

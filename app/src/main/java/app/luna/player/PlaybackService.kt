@@ -17,7 +17,6 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -66,18 +65,12 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        // Finished downloads play from the phone. Anything else streams, and streaming never touches the saved files.
-        val songs = CacheDataSource.Factory()
-            .setCache(Downloads.cache)
-            .setUpstreamDataSourceFactory(YouTubeDataSource.Factory())
-            .setCacheWriteDataSinkFactory(null)
-            .setCacheKeyFactory { if (Downloads.isDone(it.uri)) it.uri.toString() else "stream" }
         // Each retry can take 10 seconds, which is only silence when there is no internet to retry on.
         val retries = object : DefaultLoadErrorHandlingPolicy() {
             override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo) =
                 if (hasInternet()) super.getRetryDelayMsFor(loadErrorInfo) else C.TIME_UNSET
         }
-        val sources = ProgressiveMediaSource.Factory(songs).setLoadErrorHandlingPolicy(retries)
+        val sources = ProgressiveMediaSource.Factory(songSource()).setLoadErrorHandlingPolicy(retries)
         player = ExoPlayer.Builder(this, sources)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
@@ -91,7 +84,7 @@ class PlaybackService : MediaSessionService() {
                     .setAudioOffloadPreferences(AudioOffloadPreferences.Builder().setAudioOffloadMode(mode).build()).build()
             }
         }
-        crossfade = Crossfade(this, player, sources, Listener(this, scope))
+        crossfade = Crossfade(this, player, sources, Listener(this, scope), scope)
         scope.launch { crossfade.run() }
 
         queueFile = QueueFile(File(filesDir, "queue.json"))

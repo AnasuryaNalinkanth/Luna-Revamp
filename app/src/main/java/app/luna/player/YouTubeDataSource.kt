@@ -9,6 +9,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.ContentMetadataMutations
 import com.metrolist.innertubex.extraction.AudioQuality
@@ -113,3 +114,11 @@ class YouTubeDataSource(private val http: HttpDataSource, private val downloads:
 
 /** Length of the next request: at most [pieceSize], and never past [end]. */
 internal fun pieceAt(position: Long, end: Long, pieceSize: Long): Long = minOf(pieceSize, end - position)
+
+/** Finished downloads come from the phone. Anything else streams, and streaming never touches the saved files. */
+@OptIn(UnstableApi::class)
+fun songSource(wanted: AudioQuality? = null): CacheDataSource.Factory = CacheDataSource.Factory()
+    .setCache(Downloads.cache)
+    .setUpstreamDataSourceFactory(YouTubeDataSource.Factory(wanted = wanted))
+    .setCacheWriteDataSinkFactory(null)
+    .setCacheKeyFactory { if (Downloads.isDone(it.uri)) it.uri.toString() else "stream" }

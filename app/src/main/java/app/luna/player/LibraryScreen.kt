@@ -1,5 +1,7 @@
 package app.luna.player
 
+import android.net.ConnectivityManager
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,11 +25,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
 
 private fun count(songs: Int) = if (songs == 1) "1 song" else "$songs songs"
 
@@ -122,6 +126,24 @@ fun PlaylistScreen(id: Long) {
     val list = rememberLazyListState()
     val reorder = rememberReorder(songs, list)
     BackHandler(moving) { moving = false }
+    val tempos by Waves.tempos.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    // Listens ahead for the editor and the tempos, but only while this is open, and never on mobile data.
+    LaunchedEffect(mix.on, songs) {
+        if (!mix.on) return@LaunchedEffect
+        val network = context.getSystemService(ConnectivityManager::class.java)
+        for (song in songs) {
+            if (Waves.key(song.id) in Waves.tempos.value) continue
+            if (network.isActiveNetworkMetered && !Downloads.isDone(songUri(song.id))) continue
+            try {
+                Waves.of(song.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("LunaMix", "No tempo for ${song.id}: ${e.message}")
+            }
+        }
+    }
     SongsPage(playlist.name, count(songs.size), songs, playlist = id, list = list, actions = {
         if (moving) return@SongsPage DialogButton("Done") { moving = false }
         if (songs.size > 1) IconAction(Icons.Rounded.SwapVert, "Reorder songs", { moving = true })
@@ -138,7 +160,7 @@ fun PlaylistScreen(id: Long) {
         }
         itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
             Column(Modifier.animateItem()) {
-                SongRow(song, { luna.player?.play(songs, index, id) }, menu = SongMenu(song, playlistId = id))
+                SongRow(song, { luna.player?.play(songs, index, id) }, menu = SongMenu(song, playlistId = id), note = if (mix.on) tempos[Waves.key(song.id)]?.let { "$it BPM" } else null)
                 if (mix.on && index < songs.lastIndex) HandoverRow(mix.between(song, songs[index + 1])) { editing = index }
             }
         }
@@ -147,7 +169,8 @@ fun PlaylistScreen(id: Long) {
         val (old, new) = songs[index] to songs[index + 1]
         HandoverSheet(
             old, new, mix.between(old, new), { Library.setMix(id, mix.with(old, new, it)) },
-            { luna.player?.playEnd(songs, index, id) }, { editing = null },
+            { luna.player?.playEnd(songs, index, id) },
+            { editing = null; luna.open(Page.MixEditor(id, old, new)) }, { editing = null },
         )
     }
     if (renaming) NameDialog("Rename playlist", playlist.name, "Save", { renaming = false }) { Library.renamePlaylist(id, it) }

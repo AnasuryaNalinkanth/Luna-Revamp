@@ -5,7 +5,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.ln
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** A steady beat: one every [periodMs], starting [firstMs] into the sound. [strength] is how far the beats stand out, 0 is not at all. */
@@ -20,9 +19,10 @@ private const val BASS = 14 // about 150 Hz at a rate of 11025
 
 /**
  * Finds the beat in about 20 to 60 seconds of mono sound, or null when there is too little of it.
- * Works on one stretch, not a whole song, because a mix only needs the end of one song and the start of the next.
+ * Works on one stretch, not a whole song, because few songs keep exactly the same tempo throughout.
+ * With [near], only looks for tempos close to that one.
  */
-fun findBeats(sound: FloatArray, rate: Int): Beats? {
+fun findBeats(sound: FloatArray, rate: Int, near: Double? = null): Beats? {
     val hits = hits(sound)
     val perSecond = rate.toDouble() / HOP
     if (hits.size < perSecond * 15) return null
@@ -39,7 +39,7 @@ fun findBeats(sound: FloatArray, rate: Int): Beats? {
         return sum / (hits.size - whole - 1)
     }
     // Half and double speed also match, so tempos near 120 are preferred.
-    val rough = generateSequence(60.0) { it * 1.005 }.takeWhile { it <= 200 }.maxBy { bpm ->
+    val rough = generateSequence(near?.times(0.97) ?: 60.0) { it * 1.005 }.takeWhile { it <= (near?.times(1.03) ?: 200.0) }.maxBy { bpm ->
         val lag = 60 / bpm * perSecond
         val octaves = ln(bpm / 120) / ln(2.0)
         (echo(lag) + echo(lag * 2) / 2 + echo(lag * 4) / 4) * exp(-octaves * octaves / 2)
@@ -71,6 +71,26 @@ fun findBeats(sound: FloatArray, rate: Int): Beats? {
     val period = best.first * toMs
     val first = (best.second * toMs + WINDOW * 0.8 * 1000 / rate) % period
     return Beats(period, first, best.third / spread)
+}
+
+/** Which of the first four beats most likely starts a bar: the one where notes and bass change most. A guess, not a promise. */
+fun findBar(sound: FloatArray, rate: Int, beats: Beats): Int {
+    val size = 2048
+    val shape = FloatArray(size) { (0.5 - 0.5 * cos(2 * PI * it / size)).toFloat() }
+    val change = DoubleArray(4)
+    var before: FloatArray? = null
+    var beat = 0
+    while (true) {
+        val at = ((beats.firstMs + beat * beats.periodMs) * rate / 1000).toInt()
+        if (at + size > sound.size) return change.indices.maxBy { change[it] }
+        val re = FloatArray(size) { sound[at + it] * shape[it] }
+        val im = FloatArray(size)
+        fft(re, im)
+        val now = FloatArray(size / 4) { ln(1 + 10 * sqrt(re[it] * re[it] + im[it] * im[it])) }
+        before?.let { old -> for (i in now.indices) change[beat % 4] += (now[i] - old[i]).coerceAtLeast(0f) * if (i < 2 * BASS) 4.0 else 1.0 }
+        before = now
+        beat++
+    }
 }
 
 /** How suddenly the sound gets louder at each step, over all pitches, with slow swells taken out. */
@@ -111,7 +131,10 @@ private fun hits(sound: FloatArray): FloatArray {
     }
 }
 
-/** In place, for sizes that are a power of two. */
+private const val TURN = 2048
+private val COS = FloatArray(TURN) { cos(2 * PI * it / TURN).toFloat() }
+
+/** In place, for sizes that are a power of two, up to [TURN]. */
 private fun fft(re: FloatArray, im: FloatArray) {
     val n = re.size
     var j = 0
@@ -128,8 +151,8 @@ private fun fft(re: FloatArray, im: FloatArray) {
     while (size <= n) {
         val half = size / 2
         for (k in 0 until half) {
-            val c = cos(-2 * PI * k / size).toFloat()
-            val s = sin(-2 * PI * k / size).toFloat()
+            val c = COS[k * (TURN / size)]
+            val s = -COS[(k * (TURN / size) + TURN * 3 / 4) % TURN]
             var i = k
             while (i < n) {
                 val r = re[i + half] * c - im[i + half] * s

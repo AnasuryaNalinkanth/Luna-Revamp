@@ -31,6 +31,8 @@ class LunaApp : Application() {
         super.onCreate()
         Settings.init(this)
         MixTiming.init(this)
+        Waves.init(this)
+        MixClips.init(this)
         AiArtists.init(this)
         BrokenSongs.init(this)
         Library.init(this)

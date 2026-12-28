@@ -1,0 +1,89 @@
+package app.luna.player
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.sin
+
+class CustomMixTest {
+    private fun song(bpm: Double, first: Double = 250.0, seconds: Int = 200, strength: Double = 3.0): Wave {
+        val period = 60_000 / bpm
+        val bars = List(((seconds - 30) / 15).coerceAtLeast(0) + 1) { i -> Beats(period, first + Math.ceil(i * 15_000 / period / 4) * 4 * period, strength) }
+        return Wave(seconds * 1000L, 700.0, seconds * 1000.0 - 2000, ByteArray(0), ByteArray(0), ByteArray(0), bars)
+    }
+
+    private fun off(ms: Double, first: Double, every: Double) = (ms - first).mod(every).let { minOf(it, every - it) }
+
+    @Test
+    fun startsWithTheLastBarsOverTheFirst() {
+        val mix = CustomMix.first(song(120.0), song(125.0))!!
+        assertEquals(8, mix.bars)
+        assertEquals(125.0 / 120, mix.speed.toDouble(), 0.001)
+        assertEquals(480.0, mix.beatMs, 0.001)
+        assertEquals(0.0, off(mix.outMs, 250.0, 2000.0), 0.01)
+        assertEquals(0.0, off(mix.inMs, 250.0, 1920.0), 0.01)
+        assertTrue(mix.outMs + mix.lengthMs * mix.speed <= 198_000)
+        assertNull(CustomMix.first(song(120.0, seconds = 8), song(120.0)))
+    }
+
+    @Test
+    fun anywhereYouDragLandsOnABeatInsideTheSongs() {
+        val (old, new) = song(120.0) to song(125.0)
+        for (bars in CustomMix.LENGTHS) for (out in listOf(-5e5, 0.0, 100_111.0, 5e5)) for (into in listOf(-5e5, 33_333.0, 5e5)) {
+            val mix = CustomMix(out, into, 480.0, 1f, bars).fitted(old, new)
+            assertEquals(0.0, off(mix.outMs, 250.0, 500.0), 0.01)
+            assertEquals(0.0, off(mix.inMs, 250.0, 480.0), 0.01)
+            assertTrue("$mix", mix.outMs >= AROUND_MS && mix.outMs + mix.lengthMs * mix.speed <= 200_000)
+            assertTrue("$mix", mix.inMs >= 0 && mix.inMs + mix.lengthMs + AROUND_MS <= 200_000)
+        }
+    }
+
+    @Test
+    fun saysWhenSongsDoNotSuit() {
+        fun warning(old: Wave, new: Wave) = CustomMix.first(old, new)!!.warning(old, new)
+        assertNull(warning(song(120.0), song(122.0)))
+        assertNull(warning(song(85.0), song(170.0)))
+        assertTrue(warning(song(120.0), song(130.0))!!.contains("8% faster"))
+        assertTrue(warning(song(100.0), song(130.0))!!.contains("too far apart"))
+        assertTrue(warning(song(100.0), song(100.0, strength = 1.0))!!.contains("isn't sure"))
+    }
+
+    @Test
+    fun aSavedMixReadsBackTheSame() {
+        val mix = CustomMix.first(song(120.0), song(125.0))!!.with(CustomMix.Preset.MELT)
+        val handover = Handover(Handover.Style.CUSTOM, 6, mix)
+        assertEquals(handover, lunaJson.decodeFromString<Handover>(lunaJson.encodeToString(handover)))
+        assertEquals(CustomMix.Preset.MELT, mix.preset)
+        assertNull(mix.copy(eq = CustomMix.Eq.TREBLE).preset)
+    }
+
+    @Test
+    fun hearsTempoAndBarsOfAWholeSong() {
+        val rate = 12000
+        val notes = listOf(220.0, 277.0, 330.0, 196.0)
+        // Drums at 100 BPM, with a new chord every four beats, the first on the second beat.
+        val sound = FloatArray(rate * 80) {
+            val beat = it * 100.0 / 60 / rate
+            val into = (beat % 1) * 60 / 100 * rate
+            val chord = notes[(((beat - 1) / 4).coerceAtLeast(0.0)).toInt() % 4]
+            (0.6 * exp(-into / 400) * sin(2 * PI * 60 * into / rate) + 0.15 * sin(2 * PI * chord * it / rate)).toFloat()
+        }
+        val wave = wave(Sound(sound, rate, 0.0))
+        assertEquals(4, wave.bars.size)
+        wave.bars.forEach {
+            assertEquals(100.0, it.bpm, 0.2)
+            assertTrue("bar at ${it.firstMs}", off(it.firstMs, 600.0, 2400.0) < 30)
+        }
+        assertTrue(abs(wave.bass.size - 80 * 40) <= 1 && wave.bass.max() == 100.toByte())
+    }
+
+    @Test
+    fun partsOfASongJoinWhereTheyStarted() {
+        val sound = joined(listOf(Sound(floatArrayOf(1f, 2f, 3f), 1000, 0.0), Sound(floatArrayOf(3f, 4f, 5f, 6f), 1000, 2.0)), 5)
+        assertEquals(listOf(1f, 2f, 3f, 4f, 5f), sound.samples.toList())
+    }
+}

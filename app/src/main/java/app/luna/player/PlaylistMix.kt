@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -37,11 +40,12 @@ data class PlaylistMix(val on: Boolean = false, val pairs: Map<String, Handover>
     fun with(old: Song, new: Song, handover: Handover) = copy(pairs = pairs + ("${old.id}>${new.id}" to handover))
 }
 
-/** How one song gives way to the next. */
+/** How one song gives way to the next. [custom] stays when another style is chosen, so going back to it loses nothing. */
 @Serializable
-data class Handover(val style: Style = Style.AUTO, val seconds: Int = 6) {
+data class Handover(val style: Style = Style.AUTO, val seconds: Int = 6, val custom: CustomMix? = null) {
     enum class Style(val title: String, val about: String, val timed: Boolean = true) {
         AUTO("Auto", "Lines up the beats, or fades when the songs don't match", timed = false),
+        CUSTOM("Custom", "Your own mix from the editor", timed = false),
         FADE("Fade", "One fades out while the other fades in"),
         OVERLAP("Overlap", "Both play at full volume together"),
         CUT_IN("Cut in", "The next song starts at full volume over the fading one"),
@@ -67,18 +71,19 @@ fun HandoverRow(handover: Handover, modifier: Modifier = Modifier, onClick: () -
     ) {
         Icon(Icons.Rounded.Tune, null, Modifier.size(18.dp), Night.lilac)
         Text(
-            handover.style.title + if (handover.style.timed) ", ${handover.seconds} seconds" else "",
+            handover.style.title + if (handover.style.timed) ", ${handover.seconds} seconds" else if (handover.style == Handover.Style.CUSTOM) ", ${handover.custom?.bars} bars" else "",
             style = MaterialTheme.typography.bodySmall, color = Night.lilac,
         )
     }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HandoverSheet(old: Song, new: Song, handover: Handover, onChange: (Handover) -> Unit, onListen: () -> Unit, onClose: () -> Unit) =
+fun HandoverSheet(old: Song, new: Song, handover: Handover, onChange: (Handover) -> Unit, onListen: () -> Unit, onEdit: () -> Unit, onClose: () -> Unit) =
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Night.card) {
-        Column(Modifier.padding(bottom = 24.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Text("${old.title} into ${new.title}", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium, maxLines = 2)
-            Handover.Style.entries.forEach { style ->
+            ActionRow(Icons.Rounded.GraphicEq, if (handover.custom == null) "Mix it yourself" else "Edit your custom mix", onEdit)
+            Handover.Style.entries.filter { it != Handover.Style.CUSTOM || handover.custom != null }.forEach { style ->
                 val chosen = style == handover.style
                 Row(
                     Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton) { onChange(handover.copy(style = style)) }.padding(horizontal = 20.dp, vertical = 10.dp),
@@ -98,6 +103,6 @@ fun HandoverSheet(old: Song, new: Song, handover: Handover, onChange: (Handover)
                     Modifier.semantics { contentDescription = "Transition seconds" }, valueRange = 1f..12f, steps = 10,
                 )
             }
-            if (handover.style != Handover.Style.NONE) ActionRow(Icons.Rounded.PlayArrow, "Hear it", onListen)
+            if (handover.style != Handover.Style.NONE && handover.style != Handover.Style.CUSTOM) ActionRow(Icons.Rounded.PlayArrow, "Hear it", onListen)
         }
     }

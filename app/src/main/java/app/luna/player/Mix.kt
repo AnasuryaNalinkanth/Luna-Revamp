@@ -6,7 +6,6 @@ import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.content.edit
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.cache.CacheDataSource
 import com.metrolist.innertubex.extraction.AudioQuality
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,7 +26,7 @@ data class Edges(val startMs: Double, val endMs: Double, val head: Beats?, val t
 /** At [outMs] of the old song, the new one comes in from [inMs]. The old one plays at [speed] so that their beats match. */
 data class Mix(val outMs: Long, val inMs: Long, val lengthMs: Long, val speed: Float, val beatMs: Double)
 
-private const val STEADY = 1.5 // six songs scored 1.8 to 3.7 with a clear beat, and 1.2 without
+internal const val STEADY = 1.5 // six songs scored 1.8 to 3.7 with a clear beat, and 1.2 without
 private const val MAX_STRETCH = 0.04 // more than this is heard as a change of speed
 private const val MIX_MS = 12_000 // the first seconds go to lining up the beats in silence
 
@@ -73,11 +72,7 @@ class Listener(context: Context, private val scope: CoroutineScope) {
     private var listening = false
 
     // The smallest version is enough to find beats in, and spares mobile data.
-    private val source = CacheDataSource.Factory()
-        .setCache(Downloads.cache)
-        .setUpstreamDataSourceFactory(YouTubeDataSource.Factory(wanted = AudioQuality.LOW))
-        .setCacheWriteDataSinkFactory(null)
-        .setCacheKeyFactory { if (Downloads.isDone(it.uri)) it.uri.toString() else "stream" }
+    private val source = songSource(AudioQuality.LOW)
 
     /** What is known of this song. When that is nothing yet, starts listening and returns null. */
     fun edges(id: String): Edges? {

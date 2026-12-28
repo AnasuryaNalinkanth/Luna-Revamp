@@ -1,0 +1,162 @@
+package app.luna.player
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
+import androidx.core.content.edit
+import com.metrolist.innertubex.extraction.AudioQuality
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import java.io.File
+import java.io.IOException
+import java.util.stream.Collectors
+import java.util.stream.IntStream
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * A whole song as the mixing editor draws it. [bass], [middle] and [treble] are loudness from 0 to 100, each against
+ * its own loudest moment, for every [COLUMN_MS]. Each of [bars] holds for the stretch around its place in the list, and its first beat starts a bar.
+ */
+@Serializable
+class Wave(val lengthMs: Long, val startMs: Double, val endMs: Double, val bass: ByteArray, val middle: ByteArray, val treble: ByteArray, val bars: List<Beats>) {
+    /** The beats around this moment. */
+    fun beatsAt(ms: Double): Beats = bars[((ms - STRETCH_MS / 2) / STEP_MS).roundToInt().coerceIn(bars.indices)]
+
+    companion object {
+        const val COLUMN_MS = 25
+        const val STRETCH_MS = 30_000.0
+        const val STEP_MS = 15_000.0
+    }
+}
+
+internal fun wave(sound: Sound): Wave {
+    val rate = sound.rate
+    val column = rate * Wave.COLUMN_MS / 1000
+    val columns = sound.samples.size / column
+    val levels = List(3) { FloatArray(columns) }
+    // Two gentle splits, at about 150 and 2000 Hz.
+    val lowPart = (1 - Math.exp(-2 * PI * 150 / rate)).toFloat()
+    val highPart = (1 - Math.exp(-2 * PI * 2000 / rate)).toFloat()
+    var low = 0f
+    var notHigh = 0f
+    for (c in 0 until columns) for (i in c * column until (c + 1) * column) {
+        val x = sound.samples[i]
+        low += lowPart * (x - low)
+        notHigh += highPart * (x - notHigh)
+        levels[0][c] = maxOf(levels[0][c], abs(low))
+        levels[1][c] = maxOf(levels[1][c], abs(notHigh - low))
+        levels[2][c] = maxOf(levels[2][c], abs(x - notHigh))
+    }
+    fun small(level: FloatArray): ByteArray {
+        val loudest = (level.maxOrNull() ?: 0f).coerceAtLeast(1e-6f)
+        return ByteArray(columns) { (level[it] / loudest * 100).roundToInt().toByte() }
+    }
+
+    val stretch = (Wave.STRETCH_MS * rate / 1000).toInt()
+    val step = (Wave.STEP_MS * rate / 1000).toInt()
+    val stretches = (0..(sound.samples.size - stretch).coerceAtLeast(0) step step).map { sound.samples.copyOfRange(it, minOf(it + stretch, sound.samples.size)) }
+    val first = stretches.onAllCores { _, part -> findBeats(part, rate) }
+    // One song has one tempo, give or take. A stretch heard at half or double speed is listened to again near the usual one.
+    val usual = first.filterNotNull().sortedBy { it.bpm }.let { found ->
+        val half = found.sumOf { it.strength } / 2
+        var sum = 0.0
+        found.firstOrNull { sum += it.strength; sum >= half }?.bpm
+    }
+    val bars = stretches.onAllCores { index, part ->
+        val beats = first[index]?.let { if (abs(it.bpm / usual!! - 1) < 0.03) it else findBeats(part, rate, usual) } ?: Beats(60_000 / (usual ?: 120.0), 0.0, 0.0)
+        beats.copy(firstMs = sound.startMs + index * Wave.STEP_MS + beats.firstMs + findBar(part, rate, beats) * beats.periodMs)
+    }
+    val (start, end) = loudPart(sound)
+    return Wave(sound.samples.size * 1000L / rate, start, end, small(levels[0]), small(levels[1]), small(levels[2]), bars)
+}
+
+/** Each part put where it says it started, so what they share or miss at their edges moves nothing after it. */
+internal fun joined(parts: List<Sound>, lengthMs: Long): Sound {
+    val rate = parts[0].rate
+    val whole = FloatArray((lengthMs * rate / 1000).toInt())
+    for (part in parts) {
+        val from = (part.startMs * rate / 1000).roundToInt()
+        if (from < whole.size) part.samples.copyInto(whole, from, 0, minOf(part.samples.size, whole.size - from))
+    }
+    return Sound(whole, rate, 0.0)
+}
+
+private fun <T, R> List<T>.onAllCores(work: (Int, T) -> R): List<R> =
+    IntStream.range(0, size).parallel().mapToObj { Box(work(it, this[it])) }.collect(Collectors.toList()).map { it.value }
+
+private class Box<T>(val value: T) // Java's streams do not take nulls
+
+/** Listens to whole songs, one at a time. Everything here can be made again, so it lives in the cache. */
+object Waves {
+    private const val VERSION = 2 // raise it when the analysis changes, so songs are listened to again
+    private const val PARTS = 4
+    private const val LONGEST_MS = 12 * 60_000L
+
+    private lateinit var folder: File
+    private lateinit var file: SharedPreferences
+    private val turn = Mutex()
+    private val _tempos = MutableStateFlow(emptyMap<String, Int>())
+
+    /** Beats a minute of every song listened to, by [key]. */
+    val tempos: StateFlow<Map<String, Int>> = _tempos
+
+    fun init(context: Context) {
+        folder = File(context.cacheDir, "waves")
+        file = context.getSharedPreferences("tempos", Context.MODE_PRIVATE)
+        _tempos.value = file.all.mapNotNull { (key, bpm) -> (bpm as? Int)?.let { key to it } }.toMap()
+    }
+
+    /** A fixed song plays another version, with its own beats. */
+    fun key(id: String): String = songUri(id).schemeSpecificPart
+
+    suspend fun of(id: String): Wave = turn.withLock {
+        val uri = songUri(id)
+        val key = key(id)
+        val saved = File(folder, "${key.replace('/', '+')}.$VERSION")
+        val wave = runInterruptible(Dispatchers.IO) { if (saved.isFile) runCatching { lunaJson.decodeFromString<Wave>(saved.readText()) }.getOrNull() else null }
+            ?: listen(uri).also { new ->
+                withContext(Dispatchers.IO) {
+                    folder.mkdirs()
+                    val file = File(folder, saved.name + ".new")
+                    file.writeText(lunaJson.encodeToString(new))
+                    file.renameTo(saved)
+                }
+            }
+        val steady = wave.bars.filter { it.strength >= STEADY }
+        if (steady.isNotEmpty()) steady[steady.size / 2].bpm.roundToInt().let { bpm ->
+            _tempos.value += key to bpm
+            file.edit { putInt(key, bpm) }
+        }
+        wave
+    }
+
+    private suspend fun listen(uri: Uri): Wave = coroutineScope {
+        val began = SystemClock.elapsedRealtime()
+        // The smallest version is plenty to draw and find beats in, and spares data.
+        fun reader() = SoundReader(songSource(AudioQuality.LOW), uri)
+        val length = runInterruptible(Dispatchers.IO) { reader().use { it.lengthMs } }
+        if (length > LONGEST_MS) throw TooLong()
+        // Decoding mostly waits on Android's media service, so several parts at once take little longer than one.
+        val each = length / PARTS + 1
+        val parts = List(PARTS) { part -> async { runInterruptible(Dispatchers.IO) { reader().use { it.read(part * each, each) } } } }.awaitAll()
+        val read = SystemClock.elapsedRealtime()
+        val wave = withContext(Dispatchers.Default) { wave(joined(parts, length)) }
+        Log.d("LunaMix", "Read a song in ${read - began} ms and heard its beats in ${SystemClock.elapsedRealtime() - read} ms")
+        wave
+    }
+
+    class TooLong : IOException("Songs over 12 minutes can't be mixed by hand yet")
+}

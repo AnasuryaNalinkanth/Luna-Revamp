@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 sealed interface Page {
     @Serializable data class Details(val item: Collection) : Page
     @Serializable data class MyPlaylist(val id: Long) : Page
+    @Serializable data class MixEditor(val playlist: Long, val old: Song, val new: Song) : Page
     @Serializable data object Liked : Page
     @Serializable data object Downloaded : Page
     @Serializable data object Settings : Page

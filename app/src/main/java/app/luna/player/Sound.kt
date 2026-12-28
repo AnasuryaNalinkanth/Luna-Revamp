@@ -14,9 +14,13 @@ import androidx.media3.datasource.DataSpec
 import java.io.Closeable
 import java.io.IOException
 import java.nio.ByteOrder
+import kotlin.math.roundToInt
 
 /** Mono sound at about 11 kHz, which is plenty to find beats in. */
 class Sound(val samples: FloatArray, val rate: Int, val startMs: Double)
+
+/** Sound at its full quality, with left and right taking turns. */
+class Stereo(val samples: ShortArray, val rate: Int)
 
 /** Decodes stretches of one song, fetching little more than them. Slow, so never use it on the main thread. */
 class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
@@ -40,32 +44,81 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
     val lengthMs = format.getLong(MediaFormat.KEY_DURATION) / 1000
 
     fun read(fromMs: Long, lengthMs: Long): Sound {
-        extractor.seekTo(fromMs.coerceAtLeast(0) * 1000, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+        var samples = FloatArray(0)
+        var size = 0
+        var sum = 0f
+        var summed = 0
+        var at = Piece()
+        decode(fromMs * 1000, (fromMs + lengthMs) * 1000) { piece ->
+            at = piece
+            val group = piece.group
+            // Room for all of it at once, because growing by copying would need a long song's memory twice.
+            if (samples.isEmpty()) samples = FloatArray((lengthMs / 1000 + 2).toInt() * (piece.rate * piece.channels / group + 1))
+            for (i in 0 until piece.count) {
+                sum += piece.sound[i]
+                if (++summed == group) {
+                    if (size == samples.size) samples = samples.copyOf(size * 5 / 4)
+                    samples[size++] = sum / group
+                    sum = 0f
+                    summed = 0
+                }
+            }
+        }
+        if (size == 0) throw IOException("No sound could be decoded")
+        return Sound(samples.copyOf(size), at.rate * at.channels / at.group, at.startUs / 1000.0)
+    }
+
+    /** Exactly [lengthMs] from exactly [fromMs], filled with silence where the song has none. */
+    fun stereo(fromMs: Double, lengthMs: Double): Stereo {
+        var samples = ShortArray(0)
+        var rate = 0
+        var frame = 0
+        // Starts early, because a decoder needs a moment to sound right after a jump.
+        decode((fromMs * 1000).toLong() - 200_000, ((fromMs + lengthMs) * 1000).toLong() + 100_000) { piece ->
+            if (rate == 0) {
+                rate = piece.rate
+                samples = ShortArray((lengthMs * rate / 1000).roundToInt() * 2)
+                frame = ((piece.startUs / 1000.0 - fromMs) * rate / 1000).roundToInt()
+            }
+            for (i in 0 until piece.count / piece.channels) {
+                if (frame >= 0 && frame * 2 < samples.size) for (side in 0..1) {
+                    samples[frame * 2 + side] = (piece.sound[i * piece.channels + minOf(side, piece.channels - 1)] * 32767).coerceIn(-32768f, 32767f).toInt().toShort()
+                }
+                frame++
+            }
+        }
+        if (rate == 0) throw IOException("No sound could be decoded")
+        return Stereo(samples, rate)
+    }
+
+    /** What the decoder just gave: [count] numbers of [sound], for all channels in turn. [startUs] is where the first piece began. */
+    private class Piece(var sound: FloatArray = FloatArray(0), var count: Int = 0, var rate: Int = 0, var channels: Int = 0, var startUs: Long = 0) {
+        val group get() = (rate / 11025).coerceAtLeast(1) * channels
+    }
+
+    private fun decode(fromUs: Long, untilUs: Long, onPiece: (Piece) -> Unit) {
+        extractor.seekTo(fromUs.coerceAtLeast(0), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
         val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
         try {
             codec.configure(format, null, null, 0)
             codec.start()
-            return decode(codec, (fromMs + lengthMs) * 1000)
+            decode(codec, untilUs, onPiece)
         } finally {
             codec.release()
         }
     }
 
-    private fun decode(codec: MediaCodec, untilUs: Long): Sound {
+    private fun decode(codec: MediaCodec, untilUs: Long, onPiece: (Piece) -> Unit) {
         val info = MediaCodec.BufferInfo()
-        var samples = FloatArray(0)
-        var size = 0
-        var rate = 0
-        var channels = 0
+        val piece = Piece(startUs = -1)
         var float = false
-        var startUs = -1L
         var fed = false
-        var group = 0
-        var sum = 0f
-        var summed = 0
         while (true) {
             if (Thread.interrupted()) throw InterruptedException()
-            if (!fed) codec.dequeueInputBuffer(10_000).takeIf { it >= 0 }?.let { index ->
+            // Fills every free buffer first, so the decoder always has work waiting.
+            while (!fed) {
+                val index = codec.dequeueInputBuffer(0)
+                if (index < 0) break
                 val read = extractor.readSampleData(codec.getInputBuffer(index)!!, 0)
                 fed = read < 0 || extractor.sampleTime > untilUs
                 if (fed) codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
@@ -74,29 +127,20 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
             val index = codec.dequeueOutputBuffer(info, 10_000)
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 val out = codec.outputFormat
-                rate = out.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                channels = out.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                piece.rate = out.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                piece.channels = out.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                 float = out.containsKey(MediaFormat.KEY_PCM_ENCODING) && out.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
-                group = (rate / 11025).coerceAtLeast(1) * channels
             }
             if (index < 0) continue
-            if (startUs < 0 && info.size > 0) startUs = info.presentationTimeUs
+            if (piece.startUs < 0 && info.size > 0) piece.startUs = info.presentationTimeUs
             val bytes = codec.getOutputBuffer(index)!!.order(ByteOrder.nativeOrder())
-            val count = info.size / if (float) 4 else 2
-            if (size + count / group + 1 > samples.size) samples = samples.copyOf((samples.size * 2).coerceAtLeast(size + count / group + 1))
-            for (i in 0 until count) {
-                sum += if (float) bytes.getFloat(info.offset + i * 4) else bytes.getShort(info.offset + i * 2) / 32768f
-                if (++summed == group) {
-                    samples[size++] = sum / group
-                    sum = 0f
-                    summed = 0
-                }
-            }
+            piece.count = info.size / if (float) 4 else 2
+            if (piece.sound.size < piece.count) piece.sound = FloatArray(piece.count)
+            for (i in 0 until piece.count) piece.sound[i] = if (float) bytes.getFloat(info.offset + i * 4) else bytes.getShort(info.offset + i * 2) / 32768f
+            if (piece.count > 0) onPiece(piece)
             codec.releaseOutputBuffer(index, false)
             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
         }
-        if (size == 0) throw IOException("No sound could be decoded")
-        return Sound(samples.copyOf(size), rate * channels / group, startUs / 1000.0)
     }
 
     override fun close() {

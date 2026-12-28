@@ -1,12 +1,15 @@
 package app.luna.player
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -15,10 +18,12 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,10 +82,17 @@ private fun BigTile(icon: ImageVector, title: String, text: String, modifier: Mo
 
 @Composable
 fun LikedScreen() {
+    val luna = LocalLuna.current
+    val focus = LocalFocusManager.current
     val songs by Library.liked.collectAsStateWithLifecycle()
+    var text by rememberSaveable { mutableStateOf("") }
+    val found = remember(songs, text) { songs.filter { it.matches(text) } }
     SongsPage("Liked", count(songs.size), songs) {
         if (songs.isEmpty()) item { Message(Icons.Rounded.FavoriteBorder, "No liked songs yet", "Tap the heart on a song and it shows up here.") }
-        songs(songs)
+        else item { SearchField(text, "Search your likes", { text = it }, { text = "" }) { focus.clearFocus() } }
+        if (songs.isNotEmpty() && found.isEmpty()) item { Message(Icons.Rounded.SearchOff, "Nothing found", "None of your liked songs match.") }
+        // Plays on through all the likes, not only the ones that match.
+        items(found, key = { it.id }) { song -> SongRow(song, { luna.player?.play(songs, songs.indexOf(song)) }, Modifier.animateItem()) }
     }
 }
 
@@ -103,10 +115,16 @@ fun PlaylistScreen(id: Long) {
     val playlist = Library.playlists.collectAsStateWithLifecycle().value.find { it.id == id } ?: return
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
+    var moving by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Int?>(null) } // the first song of the pair
     val songs = playlist.songs
     val mix = playlist.mix
-    SongsPage(playlist.name, count(songs.size), songs, playlist = id, actions = {
+    val list = rememberLazyListState()
+    val reorder = rememberReorder(songs, list)
+    BackHandler(moving) { moving = false }
+    SongsPage(playlist.name, count(songs.size), songs, playlist = id, list = list, actions = {
+        if (moving) return@SongsPage DialogButton("Done") { moving = false }
+        if (songs.size > 1) IconAction(Icons.Rounded.SwapVert, "Reorder songs", { moving = true })
         if (songs.size > 1) IconAction(
             Icons.Rounded.Tune, if (mix.on) "Turn off mix" else "Mix this playlist", { Library.setMix(id, mix.copy(on = !mix.on)) },
             tint = if (mix.on) Night.lilac else Night.quiet,
@@ -115,6 +133,9 @@ fun PlaylistScreen(id: Long) {
         IconAction(Icons.Rounded.DeleteOutline, "Delete playlist", { deleting = true })
     }) {
         if (songs.isEmpty()) item { Message(Icons.AutoMirrored.Rounded.QueueMusic, "Nothing here yet", "Open a song's menu and choose Add to playlist.") }
+        if (moving) return@SongsPage reorderable(reorder, { from, to -> Library.moveInPlaylist(id, songs[from].id, to) }) { index, song ->
+            SongRow(song, { luna.player?.play(songs, index, id) }, Modifier.weight(1f), SongMenu(song, playlistId = id))
+        }
         itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
             Column(Modifier.animateItem()) {
                 SongRow(song, { luna.player?.play(songs, index, id) }, menu = SongMenu(song, playlistId = id))
@@ -139,9 +160,9 @@ fun PlaylistScreen(id: Long) {
 }
 
 @Composable
-private fun SongsPage(title: String, about: String, playable: List<Song>, playlist: Long? = null, actions: @Composable RowScope.() -> Unit = {}, content: LazyListScope.() -> Unit) = Column {
+private fun SongsPage(title: String, about: String, playable: List<Song>, playlist: Long? = null, list: LazyListState = rememberLazyListState(), actions: @Composable RowScope.() -> Unit = {}, content: LazyListScope.() -> Unit) = Column {
     BackBar(actions)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

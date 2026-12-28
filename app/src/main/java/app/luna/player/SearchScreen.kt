@@ -48,18 +48,7 @@ fun SearchScreen() {
     // Focusable so focus lands here, not back in the search box, once a search is done.
     Column(Modifier.fillMaxSize().statusBarsPadding().focusable()) {
         Text("Search", Modifier.padding(start = 20.dp, top = 20.dp, bottom = 14.dp), style = MaterialTheme.typography.headlineLarge)
-        TextField(
-            text, { text = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-            placeholder = { Text("Songs, albums, artists") }, singleLine = true, shape = CircleShape,
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            trailingIcon = { if (text.isNotEmpty()) IconAction(Icons.Rounded.Close, "Clear", { text = ""; query = "" }) },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { search(text.trim()) }),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = Night.raised, unfocusedContainerColor = Night.raised, cursorColor = Night.lilac,
-                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-            ),
-        )
+        SearchField(text, "Songs, albums, artists", { text = it }, { text = ""; query = "" }) { search(text.trim()) }
         if (query.isEmpty() && settings.searches.isEmpty()) return@Column Message(Icons.Rounded.Search, "Find something to play", "Search for a song, album, artist or playlist.")
         if (query.isEmpty()) return@Column LazyColumn {
             item {
@@ -86,6 +75,20 @@ fun SearchScreen() {
         }
     }
 }
+
+@Composable
+fun SearchField(text: String, hint: String, onChange: (String) -> Unit, onClear: () -> Unit, onSearch: () -> Unit) = TextField(
+    text, onChange, Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+    placeholder = { Text(hint) }, singleLine = true, shape = CircleShape,
+    leadingIcon = { Icon(Icons.Rounded.Search, null) },
+    trailingIcon = { if (text.isNotEmpty()) IconAction(Icons.Rounded.Close, "Clear", onClear) },
+    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+    keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+    colors = TextFieldDefaults.colors(
+        focusedContainerColor = Night.raised, unfocusedContainerColor = Night.raised, cursorColor = Night.lilac,
+        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+    ),
+)
 
 @Composable
 private fun Results(found: List<MusicItem>) {

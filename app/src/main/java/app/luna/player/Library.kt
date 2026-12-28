@@ -130,6 +130,14 @@ object Library {
         imported(id, songId)?.let { remember(it, removed = true) }
     }
 
+    /** Moves one song, instead of saving the order the screen last saw, which could already be out of date. */
+    fun moveInPlaylist(id: Long, songId: String, to: Int) = change {
+        val order = read("SELECT songId FROM playlist_songs WHERE playlistId = $id ORDER BY position") { it.getString(0) }.toMutableList()
+        if (!order.remove(songId)) return@change
+        order.add(to.coerceAtMost(order.size), songId)
+        order.forEachIndexed { index, song -> db.update("playlist_songs", values("position" to index + 1L), "playlistId = $id AND songId = ?", arrayOf(song)) }
+    }
+
     private fun add(playlistId: Long, song: Song) {
         save(song)
         db.execSQL(

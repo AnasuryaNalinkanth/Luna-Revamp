@@ -8,6 +8,7 @@ import androidx.media3.common.MediaMetadata
 import com.metrolist.innertubex.pages.SongItem
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.text.Normalizer
 
 /** What Luna remembers about a song in the queue and in downloads. */
 @Serializable
@@ -21,6 +22,15 @@ data class Song(
 ) : MusicItem {
     override val subtitle get() = artist
 }
+
+/** Whether every word of [search] is in the title or artist. Accents and capitals don't matter, so "bjork" finds Björk. */
+internal fun Song.matches(search: String): Boolean {
+    fun plain(text: String) = Normalizer.normalize(text, Normalizer.Form.NFD).replace(accents, "").lowercase()
+    val words = plain("$title $artist")
+    return plain(search).split(' ').all { it in words }
+}
+
+private val accents = Regex("\\p{Mn}")
 
 /** Anything with a cover that can be shown in a shelf or a list. */
 sealed interface MusicItem {

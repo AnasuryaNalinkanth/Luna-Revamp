@@ -274,7 +274,9 @@ private fun SongRow(
 
 private fun Player.queue() = List(mediaItemCount) { getMediaItemAt(it).toSong() }
 
+/** Starts a fresh queue. Shuffle and repeat belonged to the old one. */
 private fun Player.playSongs(songs: List<Song>, index: Int) {
+    repeatMode = Player.REPEAT_MODE_OFF
     setMediaItems(songs.map(Song::toMediaItem), index, 0)
     prepare()
     play()

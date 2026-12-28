@@ -2,11 +2,13 @@ package app.luna.player
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.util.UnstableApi
@@ -35,6 +37,9 @@ class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var filling: Job? = null
 
+    /** The song was just chosen by the listener and has not made a sound yet. */
+    private var justChosen = false
+
     override fun onCreate() {
         super.onCreate()
         // Finished downloads play from the phone. Anything else streams, and streaming never touches the saved files.
@@ -60,6 +65,19 @@ class PlaybackService : MediaSessionService() {
             player.repeatMode = it.repeatMode
         }
         player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                justChosen = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) justChosen = false
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                // A song the listener picked shows its error. Otherwise the music carries on with what is on the phone.
+                if (!justChosen && player.playWhenReady && isOffline()) playNextDownloaded()
+            }
+
             override fun onEvents(player: Player, events: Player.Events) {
                 if (events.containsAny(
                         Player.EVENT_TIMELINE_CHANGED,
@@ -96,14 +114,34 @@ class PlaybackService : MediaSessionService() {
             try {
                 val similar = YouTube.similarSongs(last)
                 if (player.currentMediaItem?.mediaId != last || player.hasNextMediaItem()) return@launch
-                val queued = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }.toSet()
-                player.addMediaItems(similar.distinctBy { it.id }.filter { it.id !in queued }.map(Song::toMediaItem))
+                addMissing(similar)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w("LunaQueue", "No similar songs: ${e.message}") // the song itself still plays, for example offline
+                Log.w("LunaQueue", "No similar songs, using downloads: ${e.message}")
+                if (player.currentMediaItem?.mediaId == last && !player.hasNextMediaItem()) addMissing(downloaded())
             }
         }
+    }
+
+    private fun queuedIds() = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
+
+    private fun addMissing(songs: List<Song>) {
+        val queued = queuedIds().toSet()
+        player.addMediaItems(songs.distinctBy { it.id }.filter { it.id !in queued }.map(Song::toMediaItem))
+    }
+
+    private fun downloaded() = Downloads.songs.value.values.filter { it.state == SongDownload.State.DONE }.map { it.song }
+
+    private fun isOffline() = getSystemService(ConnectivityManager::class.java).activeNetwork == null
+
+    private fun playNextDownloaded() {
+        val songs = downloaded()
+        val ids = songs.map { it.id }.toSet()
+        fun next() = nextDownloaded(queuedIds(), player.currentMediaItemIndex, ids)
+        if (next() == null) addMissing(songs)
+        player.seekToDefaultPosition(next() ?: return)
+        player.prepare()
     }
 
     private class Callback : MediaSession.Callback {
@@ -127,3 +165,7 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 }
+
+/** The first song after [current] that can play without internet. */
+internal fun nextDownloaded(queue: List<String>, current: Int, downloaded: Set<String>): Int? =
+    (current + 1..queue.lastIndex).firstOrNull { queue[it] in downloaded }

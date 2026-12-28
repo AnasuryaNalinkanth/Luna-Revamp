@@ -9,6 +9,7 @@
     <application
         android:name=".LunaApp"
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
         android:label="Luna"
         android:theme="@style/Theme.Luna">
         <activity

@@ -91,6 +91,12 @@ class PlayerUi(val player: Player) {
         }
     }
 
+    /** After the songs the listener chose, but before the ones Luna added to keep the music going. */
+    fun addToQueue(song: Song) {
+        val at = (index + 1 until player.mediaItemCount).firstOrNull { player.getMediaItemAt(it).isSuggested }
+        player.addMediaItem(at ?: player.mediaItemCount, song.toMediaItem())
+    }
+
     fun playNext(song: Song) = player.addMediaItem(if (queue.isEmpty()) 0 else index + 1, song.toMediaItem())
 }
 

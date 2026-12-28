@@ -19,6 +19,8 @@ object Settings {
         val downloading: AudioQuality = AudioQuality.HIGH,
         val transition: Transition = Transition.OFF,
         val crossfadeSeconds: Int = 6,
+        /** Newest first. */
+        val searches: List<String> = emptyList(),
     )
 
     private lateinit var file: SharedPreferences

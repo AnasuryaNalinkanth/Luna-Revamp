@@ -1,6 +1,7 @@
 package app.luna.player
 
 import android.net.Uri
+import android.os.Bundle
 import androidx.core.os.bundleOf
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -74,3 +75,13 @@ fun MediaItem.toSong() = Song(
     mediaMetadata.extras?.getString("artistId"),
     mediaMetadata.extras?.getString("albumId"),
 )
+
+private const val SUGGESTED = "suggested"
+
+/** Marks a song Luna queued by itself. shortcut: forgotten when Luna restarts, save it with the queue if that bothers anyone. */
+fun MediaItem.suggested(): MediaItem {
+    val extras = Bundle(mediaMetadata.extras ?: Bundle()).apply { putBoolean(SUGGESTED, true) }
+    return buildUpon().setMediaMetadata(mediaMetadata.buildUpon().setExtras(extras).build()).build()
+}
+
+val MediaItem.isSuggested get() = mediaMetadata.extras?.getBoolean(SUGGESTED) == true

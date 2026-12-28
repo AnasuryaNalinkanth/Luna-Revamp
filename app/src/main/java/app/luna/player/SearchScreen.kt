@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.*
@@ -25,6 +26,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private val kinds = listOf(null to "Songs", Collection.Kind.ALBUM to "Albums", Collection.Kind.ARTIST to "Artists", Collection.Kind.PLAYLIST to "Playlists")
 
@@ -35,6 +37,14 @@ fun SearchScreen() {
     var text by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
     var kind by rememberSaveable { mutableStateOf<Collection.Kind?>(null) }
+    val settings by Settings.now.collectAsStateWithLifecycle()
+    fun search(words: String) {
+        keyboard?.hide()
+        focus.clearFocus()
+        text = words
+        query = words
+        if (words.isNotEmpty()) Settings.change(settings.copy(searches = (listOf(words) + settings.searches).distinctBy { it.lowercase() }.take(12)))
+    }
     // Focusable so focus lands here, not back in the search box, once a search is done.
     Column(Modifier.fillMaxSize().statusBarsPadding().focusable()) {
         Text("Search", Modifier.padding(start = 20.dp, top = 20.dp, bottom = 14.dp), style = MaterialTheme.typography.headlineLarge)
@@ -44,13 +54,22 @@ fun SearchScreen() {
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
             trailingIcon = { if (text.isNotEmpty()) IconAction(Icons.Rounded.Close, "Clear", { text = ""; query = "" }) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); focus.clearFocus(); query = text.trim() }),
+            keyboardActions = KeyboardActions(onSearch = { search(text.trim()) }),
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = Night.raised, unfocusedContainerColor = Night.raised, cursorColor = Night.lilac,
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
             ),
         )
-        if (query.isEmpty()) return@Column Message(Icons.Rounded.Search, "Find something to play", "Search for a song, album, artist or playlist.")
+        if (query.isEmpty() && settings.searches.isEmpty()) return@Column Message(Icons.Rounded.Search, "Find something to play", "Search for a song, album, artist or playlist.")
+        if (query.isEmpty()) return@Column LazyColumn {
+            item {
+                Row(Modifier.fillMaxWidth().padding(end = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    SectionTitle("Recent searches")
+                    DialogButton("Clear") { Settings.change(settings.copy(searches = emptyList())) }
+                }
+            }
+            items(settings.searches) { ActionRow(Icons.Rounded.History, it) { search(it) } }
+        }
         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(kinds) { (value, name) -> FilterChip(kind == value, { kind = value }, { Text(name) }, shape = CircleShape) }
         }

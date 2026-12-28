@@ -1,7 +1,6 @@
 package app.luna.player
 
 import android.content.Intent
-import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -21,6 +20,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -33,17 +33,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val bars = SystemBarStyle.dark(Color.TRANSPARENT) // Luna is always dark, whatever the phone is set to
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) // Luna is always dark, whatever the phone is set to
         enableEdgeToEdge(bars, bars)
         if (savedInstanceState == null) Downloads.resume(this)
         Updates.onInstallResult(this, intent)
@@ -57,7 +62,23 @@ class MainActivity : ComponentActivity() {
 }
 
 /** What every screen can reach: the player, opening a page, and a song's menu. */
-class Luna(val player: PlayerUi?, val open: (Page) -> Unit, val back: () -> Unit, val showMenu: (SongMenu) -> Unit)
+class Luna(
+    val player: PlayerUi?, val open: (Page) -> Unit, val back: () -> Unit, val showMenu: (SongMenu) -> Unit,
+    val messages: SnackbarHostState, private val scope: CoroutineScope,
+) {
+    /** A short note at the bottom, with Undo if there is something to undo. */
+    fun say(text: String, undo: (() -> Unit)?) {
+        scope.launch {
+            messages.currentSnackbarData?.dismiss()
+            if (messages.showSnackbar(text, undo?.let { "Undo" }, duration = SnackbarDuration.Short) == SnackbarResult.ActionPerformed) undo?.invoke()
+        }
+    }
+
+    fun queue(song: Song) {
+        player?.addToQueue(song) ?: return
+        say("Added to the queue", null)
+    }
+}
 
 val LocalLuna = staticCompositionLocalOf<Luna> { error("Only inside App") }
 
@@ -72,8 +93,10 @@ private fun App() {
     var menu by remember { mutableStateOf<SongMenu?>(null) }
     // Built once per player, so opening a page does not redraw every screen that can open one.
     val current by rememberUpdatedState(navigation)
+    val messages = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val luna = remember(player) {
-        Luna(player, { playerOpen = false; go(current.open(it)) }, { go(current.back()) }, { menu = it })
+        Luna(player, { playerOpen = false; go(current.open(it)) }, { go(current.back()) }, { menu = it }, messages, scope)
     }
 
     val downloads by Downloads.songs.collectAsStateWithLifecycle()
@@ -97,7 +120,8 @@ private fun App() {
     CompositionLocalProvider(LocalLuna provides luna) {
         BackHandler(navigation.canGoBack) { go(navigation.back()) }
         val pages = rememberSaveableStateHolder()
-        Column {
+        // Screen readers must not wander into the screens behind the player.
+        Column(if (playerOpen && player?.song != null) Modifier.clearAndSetSemantics {} else Modifier) {
             AnimatedContent(
                 navigation, Modifier.weight(1f),
                 transitionSpec = {
@@ -134,9 +158,15 @@ private fun App() {
             playerOpen && player?.song != null,
             enter = slideInVertically(tween(300)) { it }, exit = slideOutVertically(tween(260)) { it },
         ) { if (player != null) PlayerScreen(player) { playerOpen = false } }
+        Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 136.dp), Alignment.BottomCenter) { Messages(messages) }
         UpdateOffer()
         menu?.let { SongMenuSheet(it) { menu = null } }
     }
+}
+
+@Composable
+fun Messages(state: SnackbarHostState) = SnackbarHost(state) {
+    Snackbar(it, containerColor = Night.moon, contentColor = Color.Black, actionColor = Night.purple, shape = CircleShape)
 }
 
 @Composable
@@ -146,7 +176,7 @@ private fun NavigationBar(tab: Int, onTab: (Int) -> Unit) = Row(
     listOf("Home" to Icons.Rounded.Home, "Search" to Icons.Rounded.Search, "Library" to Icons.Rounded.LibraryMusic).forEachIndexed { index, (name, icon) ->
         val tint = if (index == tab) Night.lilac else Night.quiet
         Column(
-            Modifier.weight(1f).fillMaxHeight().clickable(null, ripple(false, 40.dp)) { onTab(index) },
+            Modifier.weight(1f).fillMaxHeight().selectable(index == tab, null, ripple(false, 40.dp), role = Role.Tab) { onTab(index) },
             Arrangement.Center, Alignment.CenterHorizontally,
         ) {
             Icon(icon, null, Modifier.size(26.dp), tint)

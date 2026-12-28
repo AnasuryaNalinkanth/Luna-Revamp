@@ -16,12 +16,15 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -36,10 +39,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 
@@ -68,7 +73,8 @@ fun PlayerScreen(ui: PlayerUi, onClose: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineSmall)
-                    Text(song.artist, Modifier.padding(top = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = Night.quiet)
+                    val artist = song.artistId?.let { Collection(it, song.artist, "Artist", null, Collection.Kind.ARTIST) }
+                    Text(song.artist, Modifier.clickable(artist != null, "Go to artist") { artist?.let { luna.open(Page.Details(it)) } }.padding(vertical = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = Night.quiet)
                 }
                 LikeButton(song)
             }
@@ -92,7 +98,12 @@ fun PlayerScreen(ui: PlayerUi, onClose: () -> Unit) {
             }
         }
     }
-    if (queueOpen) ModalBottomSheet({ queueOpen = false }, containerColor = Night.card) { Queue(ui) }
+    if (queueOpen) ModalBottomSheet({ queueOpen = false }, containerColor = Night.card) {
+        Box {
+            Column { Queue(ui) }
+            Box(Modifier.align(Alignment.TopCenter)) { Messages(luna.messages) } // the bottom can be off the screen
+        }
+    }
 }
 
 /** How far down, in pixels, the player must be pulled to close. */
@@ -202,12 +213,51 @@ private fun SeekBar(ui: PlayerUi, modifier: Modifier) {
     }
 }
 
+/** The queue as it looks while a song is being dragged. The player is only told once the song is dropped. */
+private class Reorder(songs: List<Song>) {
+    /** Each song with its place in the real queue. */
+    val order = mutableStateListOf<IndexedValue<Song>>().apply { addAll(songs.withIndex()) }
+    var dragged by mutableStateOf<Int?>(null)
+    var offset by mutableFloatStateOf(0f)
+
+    fun drag(by: Float, list: LazyListState) {
+        offset += by
+        val shown = list.layoutInfo.visibleItemsInfo
+        val own = shown.find { it.key == dragged } ?: return
+        val middle = own.offset + offset + own.size / 2
+        val over = shown.find { it.key != own.key && middle.toInt() in it.offset..it.offset + it.size } ?: return
+        order.add(over.index, order.removeAt(own.index))
+        offset += own.offset - over.offset
+    }
+
+    fun drop(player: Player) {
+        val from = dragged ?: return
+        dragged = null
+        offset = 0f
+        player.moveMediaItem(from, order.indexOfFirst { it.index == from })
+    }
+}
+
+// shortcut: a song can only be dragged as far as the screen shows, scroll at the edges if long queues need it
 @Composable
 private fun Queue(ui: PlayerUi) {
+    val list = rememberLazyListState(ui.index)
+    val reorder = remember(ui.queue) { Reorder(ui.queue) }
+    val now by rememberUpdatedState(reorder)
     Text("Queue", Modifier.padding(start = 20.dp, bottom = 12.dp), style = MaterialTheme.typography.titleLarge)
-    LazyColumn(state = rememberLazyListState(ui.index), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-        itemsIndexed(ui.queue) { index, song ->
-            SongRow(song, { ui.playAt(index) }, menu = SongMenu(song, queueIndex = index), current = index == ui.index)
+    LazyColumn(state = list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
+        items(reorder.order, key = { it.index }) { (index, song) ->
+            val dragging = reorder.dragged == index
+            Row(
+                (if (dragging) Modifier.zIndex(1f).graphicsLayer { translationY = reorder.offset }.background(Night.raised) else Modifier.animateItem()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SongRow(song, { ui.playAt(index) }, Modifier.weight(1f), SongMenu(song, queueIndex = index), index == ui.index)
+                // The song's menu has Move up and Move down for screen readers.
+                Icon(Icons.Rounded.DragHandle, null, Modifier.pointerInput(index) {
+                    detectVerticalDragGestures({ now.dragged = index }, { now.drop(ui.player) }, { now.drop(ui.player) }) { _, by -> now.drag(by, list) }
+                }.padding(12.dp), Night.quiet)
+            }
         }
     }
 }

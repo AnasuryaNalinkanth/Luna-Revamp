@@ -195,7 +195,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun addMissing(songs: List<Song>) {
         val queued = queuedIds().toSet()
-        player.addMediaItems(songs.distinctBy { it.id }.filter { it.id !in queued }.map(Song::toMediaItem))
+        player.addMediaItems(songs.distinctBy { it.id }.filter { it.id !in queued }.map { it.toMediaItem().suggested() })
     }
 
     private fun downloaded() = Downloads.songs.value.values.filter { it.state == SongDownload.State.DONE }.map { it.song }

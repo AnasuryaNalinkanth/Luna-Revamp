@@ -68,6 +68,7 @@ object Downloads {
     }
 
     fun add(context: Context, song: Song) {
+        keepCover(context, song)
         val request = DownloadRequest.Builder(song.id, songUri(song.id)).setData(lunaJson.encodeToString(song).toByteArray()).build()
         DownloadService.sendAddDownload(context, SongDownloadService::class.java, request, false)
     }

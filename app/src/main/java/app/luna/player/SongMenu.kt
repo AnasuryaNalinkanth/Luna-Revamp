@@ -66,17 +66,23 @@ private fun Actions(menu: SongMenu, onClose: () -> Unit, onStep: (Step) -> Unit)
             val index = menu.queueIndex
             if (index > 0) action(Icons.Rounded.ArrowUpward, "Move up") { player.player.moveMediaItem(index, index - 1) }
             if (index < player.queue.lastIndex) action(Icons.Rounded.ArrowDownward, "Move down") { player.player.moveMediaItem(index, index + 1) }
-            action(Icons.Rounded.RemoveCircleOutline, "Remove from queue") { player.player.removeMediaItem(index) }
+            action(Icons.Rounded.RemoveCircleOutline, "Remove from queue") {
+                player.player.removeMediaItem(index)
+                luna.say("Removed from the queue") { player.player.addMediaItem(index.coerceAtMost(player.player.mediaItemCount), song.toMediaItem()) }
+            }
         } else {
-            action(Icons.AutoMirrored.Rounded.PlaylistPlay, "Play next") { player?.playNext(song) }
-            action(Icons.AutoMirrored.Rounded.QueueMusic, "Add to queue") { player?.player?.addMediaItem(song.toMediaItem()) }
+            action(Icons.AutoMirrored.Rounded.PlaylistPlay, "Play next") { player?.playNext(song); luna.say("Plays next", null) }
+            action(Icons.AutoMirrored.Rounded.QueueMusic, "Add to queue") { luna.queue(song) }
         }
         action(
             if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
             if (liked) "Remove from liked songs" else "Like",
         ) { Library.setLiked(song, !liked) }
         ActionRow(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to playlist") { onStep(Step.PLAYLISTS) }
-        menu.playlistId?.let { id -> action(Icons.Rounded.RemoveCircleOutline, "Remove from this playlist") { Library.removeFromPlaylist(id, song.id) } }
+        menu.playlistId?.let { id -> action(Icons.Rounded.RemoveCircleOutline, "Remove from this playlist") {
+            Library.removeFromPlaylist(id, song.id)
+            luna.say("Removed from the playlist") { Library.addToPlaylist(id, song) }
+        } }
         when (download?.state) {
             null -> action(Icons.Rounded.Download, "Download") { Downloads.add(context, song) }
             SongDownload.State.DONE -> action(Icons.Rounded.DeleteOutline, "Remove download") { Downloads.remove(context, song.id) }

@@ -1,5 +1,7 @@
 package app.luna.player
 
+import android.content.Context
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -8,6 +10,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -16,33 +21,50 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 private val sizeInAddress = Regex("=(w\\d+-h\\d+|s\\d+)")
 
 /** YouTube Music serves covers at the size asked for in the address. */
 internal fun coverAt(url: String, pixels: Int) = url.replace(sizeInAddress, "=w$pixels-h$pixels")
+
+/** The size kept for downloaded songs, whatever size a screen asks for. */
+private const val KEPT_COVER = 544
+
+/** Saves a downloaded song's cover too. shortcut: it sits in the image cache, which drops old covers when full, store it with the song if that shows. */
+fun keepCover(context: Context, song: Song) {
+    val url = song.artwork ?: return
+    SingletonImageLoader.get(context).enqueue(ImageRequest.Builder(context).data(coverAt(url, KEPT_COVER)).build())
+}
 
 /** Every cover in Luna: loaded at the size it is shown, with a moon while there is none. */
 @Composable
@@ -51,9 +73,10 @@ fun Cover(url: String?, size: Dp, modifier: Modifier = Modifier, shape: Shape = 
     Box(modifier.size(size).clip(shape).background(Night.raised), Alignment.Center) {
         Icon(Icons.Rounded.Bedtime, null, Modifier.size(size / 3), Night.deepPurple)
         if (url != null) {
+            var unreachable by remember(url) { mutableStateOf(false) }
             AsyncImage(
-                ImageRequest.Builder(LocalContext.current).data(coverAt(url, pixels)).crossfade(200).build(),
-                null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+                ImageRequest.Builder(LocalContext.current).data(coverAt(url, if (unreachable) KEPT_COVER else pixels)).crossfade(200).build(),
+                null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { unreachable = true },
             )
         }
     }
@@ -67,7 +90,7 @@ fun IconAction(icon: ImageVector, label: String, onClick: () -> Unit, modifier: 
 fun SectionTitle(text: String, modifier: Modifier = Modifier) =
     Text(text, modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 12.dp), style = MaterialTheme.typography.titleLarge)
 
-/** One song in any list. Tapping plays it, holding it or tapping the dots opens its menu. */
+/** One song in any list. Tapping plays it, holding it or tapping the dots opens its menu, and pulling it right queues it. */
 @Composable
 fun SongRow(song: Song, onClick: () -> Unit, modifier: Modifier = Modifier, menu: SongMenu = SongMenu(song), current: Boolean? = null) {
     val luna = LocalLuna.current
@@ -75,8 +98,8 @@ fun SongRow(song: Song, onClick: () -> Unit, modifier: Modifier = Modifier, menu
     val failed by BrokenSongs.failed.collectAsStateWithLifecycle()
     val download = downloads[song.id]
     val playing = current ?: (luna.player?.song?.id == song.id)
-    Row(
-        modifier.fillMaxWidth().combinedClickable(onLongClick = { luna.showMenu(menu) }, onClick = onClick)
+    PullToQueue(song, menu.queueIndex == null, modifier) { pull -> Row(
+        pull.fillMaxWidth().combinedClickable(onLongClick = { luna.showMenu(menu) }, onClick = onClick)
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -97,6 +120,27 @@ fun SongRow(song: Song, onClick: () -> Unit, modifier: Modifier = Modifier, menu
             }
         }
         IconAction(Icons.Rounded.MoreVert, "Options for ${song.title}", { luna.showMenu(menu) })
+    } }
+}
+
+@Composable
+private fun PullToQueue(song: Song, enabled: Boolean, modifier: Modifier, row: @Composable (Modifier) -> Unit) {
+    val luna = LocalLuna.current
+    val scope = rememberCoroutineScope()
+    val touch = LocalHapticFeedback.current
+    val pulled = remember { Animatable(0f) }
+    val enough = with(LocalDensity.current) { 72.dp.toPx() }
+    val drag = rememberDraggableState { by ->
+        val to = (pulled.value + by).coerceIn(0f, enough * 1.3f)
+        if (pulled.value < enough && to >= enough) touch.performHapticFeedback(HapticFeedbackType.LongPress)
+        scope.launch { pulled.snapTo(to) }
+    }
+    Box(modifier.fillMaxWidth().draggable(drag, Orientation.Horizontal, enabled, onDragStopped = {
+        if (pulled.value >= enough) luna.queue(song)
+        pulled.animateTo(0f)
+    }), Alignment.CenterStart) {
+        if (pulled.value > 0) Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, Modifier.padding(start = 28.dp).alpha((pulled.value / enough).coerceAtMost(1f)), Night.lilac)
+        row(Modifier.offset { IntOffset(pulled.value.roundToInt(), 0) })
     }
 }
 

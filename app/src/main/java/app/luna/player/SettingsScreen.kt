@@ -56,7 +56,11 @@ fun SettingsScreen() = Column(Modifier.fillMaxSize()) {
 
 @Composable
 private fun Transitions(now: Settings.Values) {
-    Choice("Between songs", listOf(Transition.OFF to "Off", Transition.CROSSFADE to "Crossfade"), now.transition) { Settings.change(now.copy(transition = it)) }
+    Choice("Between songs", listOf(Transition.OFF to "Off", Transition.CROSSFADE to "Crossfade", Transition.MIX to "Auto Mix"), now.transition) { Settings.change(now.copy(transition = it)) }
+    if (now.transition == Transition.MIX) Text(
+        "Lines up the beats when two songs have a similar tempo. Other songs get a plain ${now.crossfadeSeconds} second crossfade, and albums play as they are.",
+        Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall, color = Night.quiet,
+    )
     if (now.transition == Transition.CROSSFADE) Column(Modifier.padding(horizontal = 20.dp)) {
         Text("Blend for ${now.crossfadeSeconds} seconds", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
         Slider(

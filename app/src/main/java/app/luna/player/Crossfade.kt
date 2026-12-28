@@ -1,6 +1,8 @@
 package app.luna.player
 
 import android.content.Context
+import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -9,6 +11,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import kotlinx.coroutines.delay
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -17,11 +20,11 @@ import kotlin.math.sin
  * knows nothing about the queue, plays out the old song's tail. If the helper fails, only the blend is lost.
  */
 @OptIn(UnstableApi::class)
-class Crossfade(context: Context, private val main: Player, sources: MediaSource.Factory) {
+class Crossfade(context: Context, private val main: Player, sources: MediaSource.Factory, private val listener: Listener) {
     private val lazyHelper = lazy { ExoPlayer.Builder(context, sources).build() }
     private val helper by lazyHelper // never made while crossfade is off
 
-    /** The queue entry whose tail the helper has loaded. */
+    /** The queue entry, the song after it and the place the helper is ready to play from. */
     private var loaded: Any? = null
 
     suspend fun run() {
@@ -36,49 +39,92 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
     private suspend fun step(): Long {
         val now = Settings.now.value
         val length = main.duration
-        if (now.transition != Transition.CROSSFADE || !main.isPlaying || main.repeatMode == Player.REPEAT_MODE_ONE || !main.hasNextMediaItem() ||
-            length == C.TIME_UNSET
+        val item = main.currentMediaItem
+        if (now.transition == Transition.OFF || !main.isPlaying || main.repeatMode == Player.REPEAT_MODE_ONE || !main.hasNextMediaItem() ||
+            length == C.TIME_UNSET || item == null
         ) {
             drop()
             return 500
         }
+        val next = main.getMediaItemAt(main.nextMediaItemIndex)
+        var mix: Mix? = null
+        if (now.transition == Transition.MIX) {
+            val album = item.toSong().albumId
+            if (album != null && album == next.toSong().albumId) return 500 // albums already flow the way they were made to
+            val old = listener.edges(item.mediaId)
+            val new = listener.edges(next.mediaId)
+            mix = if (old != null && new != null) planMix(old, new)?.takeIf { it.outMs + it.lengthMs * it.speed <= length } else null
+        }
         val fade = fadeFor(now.crossfadeSeconds, length)
-        val left = length - fade - main.currentPosition
+        val start = mix?.outMs ?: (length - fade)
+        val left = start - main.currentPosition
         if (left > LOAD_AHEAD_MS) {
             drop()
             return (left - LOAD_AHEAD_MS).coerceAtMost(500)
         }
-        val song = main.currentTimeline.getUidOfPeriod(main.currentPeriodIndex)
-        if (loaded != song) {
+        val plan = Triple(main.currentTimeline.getUidOfPeriod(main.currentPeriodIndex), next.mediaId, start)
+        if (loaded != plan) {
             if (left < 500) return 500 // too late for this song, it ends normally
-            helper.setMediaItem(main.currentMediaItem!!, length - fade)
+            helper.setMediaItem(item, start)
+            helper.setPlaybackSpeed(mix?.speed ?: 1f)
             helper.prepare()
-            loaded = song
+            loaded = plan
         }
         if (left > 0) return left.coerceAtMost(250)
         if (left > -1000 && helper.playbackState == Player.STATE_READY) {
             if (left < -60) helper.seekTo(main.currentPosition) // a late start must not repeat what was just heard
-            blend(fade)
+            blend(start, mix?.lengthMs ?: fade, mix)
         }
         return 250
     }
 
-    private suspend fun blend(fade: Long) {
+    private suspend fun blend(start: Long, fade: Long, mix: Mix?) {
         try {
             helper.volume = 1f
             helper.play()
             main.volume = 0f
-            main.seekToNextMediaItem()
+            val from = mix?.inMs ?: 0
+            main.seekTo(main.nextMediaItemIndex, from)
             val next = main.currentMediaItem?.mediaId
+            val readings = mutableListOf<Double>()
+            var wait = 0
+            var catchUpEnds = Long.MAX_VALUE
+            var fadeFrom = if (mix == null) 0f else -1f // a mix fades in only once the beats have met
             while (helper.playbackState != Player.STATE_ENDED && helper.playerError == null) {
                 // Pausing, a phone call or picking another song ends the blend at once.
                 if (!main.playWhenReady || main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE || main.currentMediaItem?.mediaId != next) return
-                helper.volume = fadeOut((helper.currentPosition - (helper.duration - fade)).toFloat() / fade)
-                main.volume = fadeIn(main.currentPosition.toFloat() / fade)
+                val gone = (helper.currentPosition - start) / (mix?.speed ?: 1f) / fade
+                if (gone >= 1) return
+                if (SystemClock.elapsedRealtime() >= catchUpEnds) {
+                    main.setPlaybackSpeed(1f)
+                    catchUpEnds = Long.MAX_VALUE
+                    wait = 15 // sound already on its way still has the old speed
+                }
+                if (mix != null && main.isPlaying && catchUpEnds == Long.MAX_VALUE && wait-- <= 0) readings += behind(mix, helper.currentPosition, main.currentPosition)
+                if (mix != null && readings.size == READINGS) {
+                    // Averaged, because on some devices the position a player reports moves in steps of up to a quarter of a second.
+                    val off = offBeat(mix, readings.average())
+                    readings.clear()
+                    Log.d("LunaMix", "${off.toInt()} ms off the beat, ${(gone * 100).toInt()}% through")
+                    if (fadeFrom >= 0) {
+                        helper.setPlaybackSpeed(mix.speed * (1 + (off / 1000).coerceIn(-0.03, 0.03).toFloat()))
+                    } else if (abs(off) < 25 || gone > 0.4f) {
+                        fadeFrom = gone
+                    } else {
+                        // The new song always starts a little late. Nobody hears it yet, so it can catch up in one quick go.
+                        main.setPlaybackSpeed(1 - (off / CATCH_UP_MS).toFloat())
+                        catchUpEnds = SystemClock.elapsedRealtime() + CATCH_UP_MS.toLong()
+                    }
+                }
+                if (fadeFrom >= 0) {
+                    helper.volume = fadeOut((gone - fadeFrom) / (1 - fadeFrom))
+                    main.volume = fadeIn(if (mix == null) main.currentPosition.toFloat() / fade else (gone - fadeFrom) / (1 - fadeFrom))
+                }
                 delay(30)
             }
         } finally {
             main.volume = 1f
+            if (mix != null) main.setPlaybackSpeed(1f)
             drop()
         }
     }
@@ -93,6 +139,8 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
 
     private companion object {
         const val LOAD_AHEAD_MS = 15_000L
+        const val READINGS = 30 // about a second
+        const val CATCH_UP_MS = 1000.0
     }
 }
 

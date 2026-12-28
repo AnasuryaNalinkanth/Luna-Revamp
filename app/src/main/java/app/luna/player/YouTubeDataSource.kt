@@ -11,18 +11,19 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.ContentMetadataMutations
+import com.metrolist.innertubex.extraction.AudioQuality
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 
 /**
  * Plays the addresses made by [songUri]. The YouTube link is looked up when bytes are needed, so queued songs never hold stale links.
  * Bytes are requested in pieces because YouTube slows down or refuses open-ended requests.
- * [downloads] is set only when the bytes are being saved.
+ * [downloads] is set only when the bytes are being saved. [wanted] overrules the listener's quality setting.
  */
 @OptIn(UnstableApi::class)
-class YouTubeDataSource(private val http: HttpDataSource, private val downloads: Cache? = null) : BaseDataSource(true) {
+class YouTubeDataSource(private val http: HttpDataSource, private val downloads: Cache? = null, wanted: AudioQuality? = null) : BaseDataSource(true) {
     /** Fixed for as long as this song is open, because another quality is another file. */
-    private val quality = Settings.now.value.run { if (downloads == null) streaming else downloading }
+    private val quality = wanted ?: Settings.now.value.run { if (downloads == null) streaming else downloading }
     private var opened: Uri? = null
     private var spec: DataSpec? = null
     private var position = 0L
@@ -100,9 +101,9 @@ class YouTubeDataSource(private val http: HttpDataSource, private val downloads:
         opened = null
     }
 
-    class Factory(private val downloads: Cache? = null) : androidx.media3.datasource.DataSource.Factory {
+    class Factory(private val downloads: Cache? = null, private val wanted: AudioQuality? = null) : androidx.media3.datasource.DataSource.Factory {
         private val http = DefaultHttpDataSource.Factory()
-        override fun createDataSource() = YouTubeDataSource(http.createDataSource(), downloads)
+        override fun createDataSource() = YouTubeDataSource(http.createDataSource(), downloads, wanted)
     }
 
     private companion object {

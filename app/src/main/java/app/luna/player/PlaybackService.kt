@@ -90,7 +90,7 @@ class PlaybackService : MediaSessionService() {
                     .setAudioOffloadPreferences(AudioOffloadPreferences.Builder().setAudioOffloadMode(mode).build()).build()
             }
         }
-        crossfade = Crossfade(this, player, sources)
+        crossfade = Crossfade(this, player, sources, Listener(this, scope))
         scope.launch { crossfade.run() }
 
         queueFile = QueueFile(File(filesDir, "queue.json"))

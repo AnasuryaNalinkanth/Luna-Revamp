@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
 /** How one song gives way to the next. One choice, so two ways can never be on at once. */
-enum class Transition { OFF, CROSSFADE }
+enum class Transition { OFF, CROSSFADE, MIX }
 
 object Settings {
     @Serializable

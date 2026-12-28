@@ -14,6 +14,8 @@ import com.metrolist.innertubex.extraction.ExtractedStream
 import com.metrolist.innertubex.extraction.InnerTubeExtractor
 import com.metrolist.innertubex.extraction.StreamResolveException
 import com.metrolist.innertubex.extraction.YtConfigParserImpl
+import com.metrolist.innertubex.models.YouTubeClient
+import com.metrolist.innertubex.models.response.AccountMenuResponse
 import com.metrolist.innertubex.pages.AlbumItem
 import com.metrolist.innertubex.pages.ArtistItem
 import com.metrolist.innertubex.pages.PageContinuation
@@ -32,6 +34,7 @@ import com.metrolist.innertubex.pages.playlistPage
 import com.metrolist.innertubex.pages.searchPage
 import com.metrolist.innertubex.pages.watchQueue
 import io.ktor.client.HttpClient
+import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
@@ -135,12 +138,19 @@ object YouTube {
         }
     }
 
-    /**
-     * Reads the library of the account [cookie] belongs to. It gets a connection of its own that is dropped afterwards, so
-     * the account can never end up on a search or a stream.
-     */
+    /** A connection of its own that is dropped afterwards, so the account can never end up on a search or a stream. */
+    private fun signedIn(cookie: String) = InnerTube(accountHttp, logger = logger).also { it.cookie = cookie }
+
+    /** Whose account [cookie] belongs to. */
+    suspend fun profile(cookie: String): Profile? =
+        signedIn(cookie).accountMenu(YouTubeClient.WEB_REMIX).body<AccountMenuResponse>().actions.firstNotNullOfOrNull { action ->
+            val popup = action.openPopupAction?.popup
+            (popup?.multiPageMenuRenderer ?: popup?.popupContent?.multiPageMenuRenderer)?.header?.activeAccountHeaderRenderer?.toAccountInfo()
+        }?.let { Profile(it.name, it.thumbnailUrl) }
+
+    /** Reads the library of the account [cookie] belongs to. */
     suspend fun library(cookie: String, onStep: (String) -> Unit): Found {
-        val account = InnerTube(accountHttp, logger = logger).also { it.cookie = cookie }
+        val account = signedIn(cookie)
         suspend fun shelf(id: String): List<YTItem> {
             val page = account.browsePage(id, null, true) ?: return emptyList() // nothing saved here
             return page.sections.flatMap { it.items + rest(it.continuation, account) } + buildList {

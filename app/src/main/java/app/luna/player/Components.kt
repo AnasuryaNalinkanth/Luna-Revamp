@@ -82,6 +82,16 @@ fun Cover(url: String?, size: Dp, modifier: Modifier = Modifier, shape: Shape = 
     }
 }
 
+/** The listener's own picture, or a person when signed out. */
+@Composable
+fun Avatar(size: Dp) {
+    val profile by Account.profile.collectAsStateWithLifecycle()
+    Box(Modifier.size(size).clip(CircleShape).background(Night.raised), Alignment.Center) {
+        Icon(Icons.Rounded.Person, null, Modifier.size(size * 0.65f), Night.moon)
+        profile?.photo?.let { AsyncImage(coverAt(it, with(LocalDensity.current) { size.roundToPx() }), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+    }
+}
+
 @Composable
 fun IconAction(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = Night.quiet, size: Dp = 24.dp) =
     IconButton(onClick, modifier) { Icon(icon, label, Modifier.size(size), tint) }

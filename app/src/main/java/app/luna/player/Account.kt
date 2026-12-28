@@ -14,6 +14,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -37,9 +38,14 @@ object Account {
     private var importing: Job? = null
     private val _state = MutableStateFlow<State>(State.SignedOut)
     val state: StateFlow<State> = _state
+    private val _profile = MutableStateFlow<Profile?>(null)
+
+    /** Null when signed out, or when YouTube did not say. */
+    val profile: StateFlow<Profile?> = _profile
 
     fun init(context: Context) {
         file = context.getSharedPreferences("account", Context.MODE_PRIVATE)
+        _profile.value = file.getString(PROFILE, null)?.let(lunaJson::decodeFromString)
         if (file.contains(SESSION)) _state.value = State.SignedIn("Tap to bring in anything new")
     }
 
@@ -51,7 +57,8 @@ object Account {
     /** Forgets the session. What was already copied stays in Luna. */
     fun signOut() {
         importing?.cancel()
-        file.edit { remove(SESSION) }
+        file.edit { clear() }
+        _profile.value = null
         _state.value = State.SignedOut
     }
 
@@ -61,6 +68,7 @@ object Account {
         _state.value = State.Importing("Starting…")
         importing = scope.launch {
             val result = try {
+                showProfile(cookie)
                 val found = YouTube.library(cookie) { _state.value = State.Importing(it) }
                 Library.import(found)
                 found.summary()
@@ -77,8 +85,25 @@ object Account {
         }
     }
 
+    /** Only for show, so the import goes on without it. */
+    private suspend fun showProfile(cookie: String) {
+        try {
+            val profile = YouTube.profile(cookie) ?: return
+            file.edit { putString(PROFILE, lunaJson.encodeToString(profile)) }
+            _profile.value = profile
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("LunaAccount", "No profile: ${e.javaClass.simpleName}")
+        }
+    }
+
     private const val SESSION = "session"
+    private const val PROFILE = "profile"
 }
+
+@Serializable
+data class Profile(val name: String, val photo: String?)
 
 /** What was found in a YouTube Music library, newest first. */
 class Found(val liked: List<Song>, val saved: List<Collection>, val playlists: List<FoundPlaylist>) {

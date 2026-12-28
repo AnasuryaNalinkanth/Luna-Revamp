@@ -28,7 +28,7 @@ fun SettingsScreen() = Column(Modifier.fillMaxSize()) {
     var checked by remember { mutableStateOf("Luna ${Updates.version(context)}") }
     BackBar()
     Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        Text("Settings", Modifier.padding(start = 20.dp), style = MaterialTheme.typography.headlineLarge)
+        Text("Account and settings", Modifier.padding(start = 20.dp), style = MaterialTheme.typography.headlineLarge)
         AccountSettings()
         SectionTitle("Sound")
         Quality("Streaming quality", now.streaming) { Settings.change(now.copy(streaming = it)) }
@@ -59,11 +59,18 @@ fun SettingsScreen() = Column(Modifier.fillMaxSize()) {
 private fun AccountSettings() {
     val luna = LocalLuna.current
     val account by Account.state.collectAsStateWithLifecycle()
-    SectionTitle("YouTube Music")
+    val profile by Account.profile.collectAsStateWithLifecycle()
+    Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+        Avatar(64.dp)
+        Column {
+            Text(if (account == Account.State.SignedOut) "Not signed in" else profile?.name ?: "Signed in", style = MaterialTheme.typography.titleLarge)
+            Text("YouTube Music", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
+        }
+    }
     when (val now = account) {
-        Account.State.SignedOut -> SettingRow("Bring your music", "Copy your likes, albums and playlists into Luna", { luna.open(Page.SignIn) })
+        Account.State.SignedOut -> SettingRow("Sign in", "Copy your likes, albums and playlists into Luna", { luna.open(Page.SignIn) })
         is Account.State.Importing -> SettingRow("Bringing in your music", now.step, {}) { CircularProgressIndicator(Modifier.size(24.dp)) }
-        is Account.State.SignedIn -> SettingRow("Refresh from YouTube Music", now.about, Account::import)
+        is Account.State.SignedIn -> SettingRow("Refresh your music", now.about, Account::import)
     }
     if (account != Account.State.SignedOut) SettingRow("Sign out", "Forgets the sign-in. Copied music stays.", Account::signOut)
 }

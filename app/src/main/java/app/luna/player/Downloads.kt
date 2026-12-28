@@ -118,13 +118,14 @@ object Downloads {
 class SongDownloadService : DownloadService(2, DEFAULT_FOREGROUND_NOTIFICATION_UPDATE_INTERVAL, CHANNEL, R.string.downloads, 0) {
     override fun getDownloadManager() = Downloads.manager
 
-    // shortcut: downloads cut off by Android closing Luna continue when Luna is next opened, add a scheduler if that is too late
+    // Android restarts this service itself when it was killed mid-download. Media3 ignores a scheduler from Android 12 on.
+    // shortcut: on Android 11 and older, downloads waiting for internet may need Luna opened again, add one if that matters
     override fun getScheduler() = null
 
     override fun getForegroundNotification(downloads: MutableList<Download>, notMetRequirements: Int): Notification {
         val openApp = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return DownloadNotificationHelper(this, CHANNEL)
-            .buildProgressNotification(this, android.R.drawable.stat_sys_download, openApp, null, downloads, notMetRequirements)
+            .buildProgressNotification(this, R.drawable.ic_moon, openApp, null, downloads, notMetRequirements)
     }
 
     private companion object {

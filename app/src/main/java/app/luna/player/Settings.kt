@@ -15,6 +15,7 @@ object Settings {
     @Serializable
     data class Values(
         val autoSkip: Boolean = true,
+        val hideAi: Boolean = false,
         val streaming: AudioQuality = AudioQuality.AUTO,
         val downloading: AudioQuality = AudioQuality.HIGH,
         val transition: Transition = Transition.OFF,

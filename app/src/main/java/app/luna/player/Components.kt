@@ -159,6 +159,7 @@ private fun DownloadMark(download: SongDownload?) {
 @Composable
 fun ShelfRow(shelf: Shelf) {
     val luna = LocalLuna.current
+    if (shelf.items.isEmpty()) return
     SectionTitle(shelf.title)
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(shelf.items) { item ->

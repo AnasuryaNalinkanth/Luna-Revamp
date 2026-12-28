@@ -35,6 +35,7 @@ fun SettingsScreen() = Column(Modifier.fillMaxSize()) {
         SectionTitle("Playback")
         Transitions(now)
         SettingRow("Skip broken songs", "Move on when a song won't play", { Settings.change(now.copy(autoSkip = !now.autoSkip)) }) { Switch(now.autoSkip, null) }
+        SettingRow("Leave out AI songs", "Keeps known AI artists out of Home and similar songs", { Settings.change(now.copy(hideAi = !now.hideAi)) }) { Switch(now.hideAi, null) }
         SectionTitle("About")
         SettingRow("Check for updates", checked, {
             scope.launch {
@@ -48,6 +49,7 @@ fun SettingsScreen() = Column(Modifier.fillMaxSize()) {
                 }
             }
         })
+        SettingRow("AI artist list", "From Ammit, with data from Soul Over AI and loved.music (CC BY 4.0) and others", { links.openUri("https://github.com/AnasuryaNalinkanth/Luna-Revamp/blob/main/app/src/main/res/raw/ai_artists.txt") })
         SettingRow("Source code", "Luna is free software under the GPL-3.0", { links.openUri("https://github.com/AnasuryaNalinkanth/Luna-Revamp") })
     }
 }

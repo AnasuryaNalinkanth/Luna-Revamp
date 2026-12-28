@@ -180,7 +180,7 @@ class PlaybackService : MediaSessionService() {
             try {
                 val similar = YouTube.similarSongs(last)
                 if (player.currentMediaItem?.mediaId != last || player.hasNextMediaItem()) return@launch
-                addMissing(similar)
+                addMissing(AiArtists.allowed(similar))
                 if (!player.hasNextMediaItem()) addMissing(downloaded()) // YouTube knows nothing similar
             } catch (e: CancellationException) {
                 throw e

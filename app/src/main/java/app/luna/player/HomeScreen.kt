@@ -38,7 +38,7 @@ fun HomeScreen() {
             when (home) {
                 is Loaded.Loading -> item { ShelvesPlaceholder() }
                 is Loaded.Failed -> item { LoadFailed(home) }
-                is Loaded.Done -> items(home.value) { ShelfRow(it) }
+                is Loaded.Done -> items(home.value) { ShelfRow(it.copy(items = AiArtists.allowed(it.items))) }
             }
         }
     }

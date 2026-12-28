@@ -31,7 +31,7 @@ private enum class Step { ACTIONS, PLAYLISTS, FIX }
 @Composable
 fun SongMenuSheet(menu: SongMenu, onClose: () -> Unit) {
     var step by remember { mutableStateOf(Step.ACTIONS) }
-    ModalBottomSheet(onClose, containerColor = Night.card) {
+    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Night.card) {
         Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Cover(menu.song.artwork, 52.dp)
             Column(Modifier.padding(start = 14.dp)) {

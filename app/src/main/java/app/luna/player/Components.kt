@@ -250,9 +250,14 @@ fun NameDialog(title: String, name: String, action: String, onDismiss: () -> Uni
     var text by remember { mutableStateOf(name) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton({ onDone(text.trim()); onDismiss() }, enabled = text.isNotBlank()) { Text(action) } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        confirmButton = { DialogButton(action, text.isNotBlank()) { onDone(text.trim()); onDismiss() } },
+        dismissButton = { DialogButton("Cancel", onClick = onDismiss) },
         title = { Text(title) },
         text = { OutlinedTextField(text, { text = it }, label = { Text("Name") }, singleLine = true) },
     )
 }
+
+/** In lilac, because Luna's purple is too dark to read as text. */
+@Composable
+fun DialogButton(text: String, enabled: Boolean = true, onClick: () -> Unit) =
+    TextButton(onClick, enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = Night.lilac)) { Text(text) }

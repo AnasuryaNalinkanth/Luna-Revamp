@@ -21,6 +21,8 @@ import java.io.IOException
  */
 @OptIn(UnstableApi::class)
 class YouTubeDataSource(private val http: HttpDataSource, private val downloads: Cache? = null) : BaseDataSource(true) {
+    /** Fixed for as long as this song is open, because another quality is another file. */
+    private val quality = Settings.now.value.run { if (downloads == null) streaming else downloading }
     private var opened: Uri? = null
     private var spec: DataSpec? = null
     private var position = 0L
@@ -32,7 +34,7 @@ class YouTubeDataSource(private val http: HttpDataSource, private val downloads:
         val videoId = videoIn(dataSpec.uri.schemeSpecificPart)
         transferInitializing(dataSpec)
         val stream = try {
-            runBlocking { YouTube.stream(videoId) }
+            runBlocking { YouTube.stream(videoId, quality) }
         } catch (e: InterruptedException) {
             throw java.io.InterruptedIOException()
         } catch (e: IOException) {
@@ -71,7 +73,7 @@ class YouTubeDataSource(private val http: HttpDataSource, private val downloads:
         try {
             http.open(spec!!.buildUpon().setPosition(position).setLength(piece).build())
         } catch (e: HttpDataSource.InvalidResponseCodeException) {
-            if (e.responseCode == 403 || e.responseCode == 410) YouTube.reject(videoId)
+            if (e.responseCode == 403 || e.responseCode == 410) YouTube.reject(videoId, quality)
             throw e
         }
     }

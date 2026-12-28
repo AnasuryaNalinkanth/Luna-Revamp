@@ -8,6 +8,7 @@ import com.metrolist.innertubex.InnerTube
 import com.metrolist.innertubex.InnerTubeLogLevel
 import com.metrolist.innertubex.InnerTubeLogger
 import com.metrolist.innertubex.cipher.YouTubeCipherService
+import com.metrolist.innertubex.extraction.AudioQuality
 import com.metrolist.innertubex.extraction.ContentHints
 import com.metrolist.innertubex.extraction.ExtractedStream
 import com.metrolist.innertubex.extraction.InnerTubeExtractor
@@ -61,7 +62,7 @@ object YouTube {
     private val tube = InnerTube(http, logger = logger)
     private val hints = ContentHints().withStreamCapabilities(allowHls = false, allowSabr = false)
 
-    private val streams = ConcurrentHashMap<String, ExtractedStream>()
+    private val streams = ConcurrentHashMap<Pair<String, AudioQuality>, ExtractedStream>()
     private val rejected = ConcurrentHashMap<String, Set<String>>()
 
     suspend fun searchSongs(query: String): List<Song> =
@@ -131,30 +132,30 @@ object YouTube {
     suspend fun prewarm() = session.extractor.prewarm()
 
     /** An audio-only stream, reused until its link is about to expire. */
-    suspend fun stream(videoId: String): ExtractedStream {
-        streams[videoId]?.takeIf { s -> s.expiresAt?.let { it - Clock.System.now() > 5.minutes } ?: false }?.let { return it }
+    suspend fun stream(videoId: String, quality: AudioQuality): ExtractedStream {
+        streams[videoId to quality]?.takeIf { s -> s.expiresAt?.let { it - Clock.System.now() > 5.minutes } ?: false }?.let { return it }
         val started = System.nanoTime()
         val stream = try {
-            extract(videoId)
+            extract(videoId, quality)
         } catch (e: Exception) {
             rejected.remove(videoId) // start fresh next time, or a song could stay blocked until Luna restarts
             throw e
         }
         Log.i("LunaYouTube", "stream from ${stream.clientName} ${stream.codecs} ${stream.bitrate} in ${(System.nanoTime() - started) / 1_000_000} ms")
-        streams[videoId] = stream
+        streams[videoId to quality] = stream
         return stream
     }
 
-    private suspend fun extract(videoId: String): ExtractedStream {
+    private suspend fun extract(videoId: String, quality: AudioQuality): ExtractedStream {
         val used = session
         return try {
-            used.extractor.extract(videoId, hints, excludedClients = rejected[videoId].orEmpty())
+            used.extractor.extract(videoId, hints, rejected[videoId].orEmpty(), quality)
         } catch (e: StreamResolveException) {
             val refused = e.diagnostics?.attempts.orEmpty().filter { it.outcome.startsWith("request:InnerTubeHttpException") }
             refused.forEach { Log.w("LunaYouTube", "refused ${it.clientName}") }
             if (refused.isEmpty()) throw e
             // Now and then YouTube refuses one visitor for every song. Starting over as a new one clears it.
-            renew(used)?.extractor?.extract(videoId, hints) ?: throw e
+            renew(used)?.extractor?.extract(videoId, hints, audioQuality = quality) ?: throw e
         } ?: throw IOException("YouTube returned no playable stream")
     }
 
@@ -169,8 +170,8 @@ object YouTube {
     }
 
     /** YouTube refused this link, so the next [stream] call tries a different client. */
-    fun reject(videoId: String) {
-        val failed = streams.remove(videoId) ?: return
+    fun reject(videoId: String, quality: AudioQuality) {
+        val failed = streams.remove(videoId to quality) ?: return
         rejected.merge(videoId, setOf(failed.profileId), Set<String>::plus)
     }
 }

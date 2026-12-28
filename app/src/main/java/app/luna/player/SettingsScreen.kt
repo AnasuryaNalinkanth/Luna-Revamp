@@ -4,33 +4,69 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.metrolist.innertubex.extraction.AudioQuality
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen() = Column(Modifier.fillMaxSize()) {
+    val context = LocalContext.current
+    val links = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    val now by Settings.now.collectAsStateWithLifecycle()
+    var checked by remember { mutableStateOf("Luna ${Updates.version(context)}") }
     BackBar()
-    Column(Modifier.verticalScroll(rememberScrollState())) {
-        Text("Settings", Modifier.padding(start = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.headlineLarge)
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        Text("Settings", Modifier.padding(start = 20.dp), style = MaterialTheme.typography.headlineLarge)
+        SectionTitle("Sound")
+        Quality("Streaming quality", now.streaming) { Settings.change(now.copy(streaming = it)) }
+        Quality("Download quality", now.downloading) { Settings.change(now.copy(downloading = it)) }
         SectionTitle("Playback")
-        val autoSkip by BrokenSongs.autoSkip.collectAsStateWithLifecycle()
-        SwitchRow("Skip broken songs", "Move on when a song won't play", autoSkip, BrokenSongs::setAutoSkip)
+        SettingRow("Skip broken songs", "Move on when a song won't play", { Settings.change(now.copy(autoSkip = !now.autoSkip)) }) { Switch(now.autoSkip, null) }
+        SectionTitle("About")
+        SettingRow("Check for updates", checked, {
+            scope.launch {
+                checked = "Checking…"
+                checked = try {
+                    if (Updates.check(context)) "There's a new version" else "Luna ${Updates.version(context)} is the newest version"
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    "Couldn't reach GitHub. Try again later."
+                }
+            }
+        })
+        SettingRow("Source code", "Luna is free software under the GPL-3.0", { links.openUri("https://github.com/AnasuryaNalinkanth/Luna-Revamp") })
     }
 }
 
 @Composable
-private fun SwitchRow(title: String, text: String, on: Boolean, onChange: (Boolean) -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun Quality(title: String, chosen: AudioQuality, onChoose: (AudioQuality) -> Unit) {
+    val names = listOf(AudioQuality.LOW to "Save data", AudioQuality.AUTO to "Automatic", AudioQuality.HIGH to "Best")
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+        Text(title, Modifier.padding(bottom = 10.dp), style = MaterialTheme.typography.bodyLarge)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            names.forEachIndexed { index, (value, name) ->
+                SegmentedButton(value == chosen, { onChoose(value) }, SegmentedButtonDefaults.itemShape(index, names.size)) { Text(name, maxLines = 1) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingRow(title: String, text: String, onClick: () -> Unit, end: @Composable () -> Unit = {}) =
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(text, style = MaterialTheme.typography.bodySmall, color = Night.quiet)
         }
-        Switch(on, null)
+        end()
     }

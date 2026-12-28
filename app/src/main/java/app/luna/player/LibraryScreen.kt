@@ -112,8 +112,8 @@ fun PlaylistScreen(id: Long) {
     if (renaming) NameDialog("Rename playlist", playlist.name, "Save", { renaming = false }) { Library.renamePlaylist(id, it) }
     if (deleting) AlertDialog(
         onDismissRequest = { deleting = false },
-        confirmButton = { TextButton({ luna.back(); Library.deletePlaylist(id) }) { Text("Delete") } },
-        dismissButton = { TextButton({ deleting = false }) { Text("Cancel") } },
+        confirmButton = { DialogButton("Delete") { luna.back(); Library.deletePlaylist(id) } },
+        dismissButton = { DialogButton("Cancel") { deleting = false } },
         title = { Text("Delete ${playlist.name}?") }, text = { Text("The songs stay in your likes and downloads.") },
     )
 }

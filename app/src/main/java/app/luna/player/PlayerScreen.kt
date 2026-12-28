@@ -1,5 +1,6 @@
 package app.luna.player
 
+import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -22,6 +23,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -84,6 +87,7 @@ fun PlayerScreen(ui: PlayerUi, onClose: () -> Unit) {
             }
             Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp), Arrangement.SpaceBetween) {
                 DownloadButton(song)
+                SleepButton()
                 IconAction(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", { queueOpen = true }, tint = Night.moon)
             }
         }
@@ -134,6 +138,27 @@ private fun LikeButton(song: Song) {
         if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (liked) "Remove from liked songs" else "Like",
         { Library.setLiked(song, !liked) }, Modifier.graphicsLayer { scaleX = pop; scaleY = pop }, if (liked) Night.lilac else Night.moon, 28.dp,
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SleepButton() {
+    val end by SleepTimer.endsAt.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    TextButton({ open = true }) {
+        Icon(Icons.Rounded.Bedtime, "Sleep timer", tint = if (end == null) Night.moon else Night.lilac)
+        end?.let { Text("Until " + DateFormat.getTimeFormat(context).format(it), Modifier.padding(start = 8.dp), Night.lilac) }
+    }
+    if (open) ModalBottomSheet({ open = false }, containerColor = Night.card) {
+        Text("Stop the music in", Modifier.padding(start = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+            listOf(15, 30, 45, 60, 90).forEach { minutes ->
+                ActionRow(Icons.Rounded.Bedtime, "$minutes minutes") { SleepTimer.endsAt.value = System.currentTimeMillis() + minutes * 60_000L; open = false }
+            }
+            if (end != null) ActionRow(Icons.Rounded.Close, "Turn off") { SleepTimer.endsAt.value = null; open = false }
+        }
+    }
 }
 
 @Composable

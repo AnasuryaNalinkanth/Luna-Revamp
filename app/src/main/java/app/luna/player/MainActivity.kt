@@ -1,5 +1,6 @@
 package app.luna.player
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -45,7 +46,13 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.dark(Color.TRANSPARENT) // Luna is always dark, whatever the phone is set to
         enableEdgeToEdge(bars, bars)
         if (savedInstanceState == null) Downloads.resume(this)
+        Updates.onInstallResult(this, intent)
         setContent { LunaTheme { Surface(Modifier.fillMaxSize()) { App() } } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        Updates.onInstallResult(this, intent)
     }
 }
 
@@ -127,6 +134,7 @@ private fun App() {
             playerOpen && player?.song != null,
             enter = slideInVertically(tween(300)) { it }, exit = slideOutVertically(tween(260)) { it },
         ) { if (player != null) PlayerScreen(player) { playerOpen = false } }
+        UpdateOffer()
         menu?.let { SongMenuSheet(it) { menu = null } }
     }
 }

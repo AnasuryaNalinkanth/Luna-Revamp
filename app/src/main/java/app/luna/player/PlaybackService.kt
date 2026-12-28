@@ -31,6 +31,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -112,7 +114,7 @@ class PlaybackService : MediaSessionService() {
                 if (justChosen || !player.playWhenReady) return
                 when {
                     noConnection -> playNextDownloaded()
-                    !BrokenSongs.autoSkip.value -> return
+                    !Settings.now.value.autoSkip -> return
                     failuresInARow >= BrokenSongs.MAX_SKIPS -> playNextDownloaded()
                     else -> skipBroken()
                 }
@@ -135,6 +137,14 @@ class PlaybackService : MediaSessionService() {
         })
 
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(internetBack, Handler(Looper.getMainLooper()))
+
+        scope.launch {
+            SleepTimer.endsAt.collectLatest { end ->
+                delay((end ?: return@collectLatest) - System.currentTimeMillis())
+                player.pause()
+                SleepTimer.endsAt.value = null
+            }
+        }
 
         val openApp = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         session = MediaSession.Builder(this, player).setSessionActivity(openApp).setCallback(Callback()).build()

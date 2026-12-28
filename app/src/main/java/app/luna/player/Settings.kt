@@ -1,0 +1,38 @@
+package app.luna.player
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.core.content.edit
+import com.metrolist.innertubex.extraction.AudioQuality
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+
+object Settings {
+    @Serializable
+    data class Values(
+        val autoSkip: Boolean = true,
+        val streaming: AudioQuality = AudioQuality.AUTO,
+        val downloading: AudioQuality = AudioQuality.HIGH,
+    )
+
+    private lateinit var file: SharedPreferences
+    private val _now = MutableStateFlow(Values())
+    val now: StateFlow<Values> = _now
+
+    fun init(context: Context) {
+        file = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        _now.value = file.getString("values", null)?.let { runCatching { lunaJson.decodeFromString<Values>(it) }.getOrNull() }
+            ?: Values(autoSkip = file.getBoolean("autoSkip", true)) // where alpha 3 and 4 kept it
+    }
+
+    fun change(values: Values) {
+        _now.value = values
+        file.edit { putString("values", lunaJson.encodeToString(values)) }
+    }
+}
+
+/** When the music stops, in clock milliseconds. [PlaybackService] does the stopping. */
+object SleepTimer {
+    val endsAt = MutableStateFlow<Long?>(null)
+}

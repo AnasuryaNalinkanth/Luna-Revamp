@@ -1,0 +1,57 @@
+package app.luna.player
+
+import android.util.Log
+import com.metrolist.innertubex.InnerTube
+import com.metrolist.innertubex.InnerTubeLogLevel
+import com.metrolist.innertubex.InnerTubeLogger
+import com.metrolist.innertubex.cipher.YouTubeCipherService
+import com.metrolist.innertubex.extraction.ContentHints
+import com.metrolist.innertubex.extraction.ExtractedStream
+import com.metrolist.innertubex.extraction.InnerTubeExtractor
+import com.metrolist.innertubex.extraction.YtConfigParserImpl
+import com.metrolist.innertubex.pages.SearchFilter
+import com.metrolist.innertubex.pages.SongItem
+import com.metrolist.innertubex.pages.searchPage
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
+
+/** Everything Luna asks YouTube for. One instance for the life of the app, because it learns which clients work. */
+object YouTube {
+    private val http = HttpClient(OkHttp)
+    // Messages only: event details can hold signed links.
+    private val logger = InnerTubeLogger { if (it.level >= InnerTubeLogLevel.WARN) Log.w("LunaYouTube", "${it.tag}: ${it.message}") }
+    private val tube = InnerTube(http, logger = logger)
+    private val cipher = YouTubeCipherService(http, logger = logger)
+    private val extractor =
+        InnerTubeExtractor(YtConfigParserImpl(http, tube, logger = logger, cipherService = cipher), cipher, tube, logger = logger)
+    private val hints = ContentHints().withStreamCapabilities(allowHls = false, allowSabr = false)
+
+    private val streams = ConcurrentHashMap<String, ExtractedStream>()
+    private val rejected = ConcurrentHashMap<String, Set<String>>()
+
+    suspend fun searchSongs(query: String): List<SongItem> =
+        tube.searchPage(query, SearchFilter.SONGS).items.filterIsInstance<SongItem>()
+
+    suspend fun prewarm() = extractor.prewarm()
+
+    /** An audio-only stream, reused until its link is about to expire. */
+    suspend fun stream(videoId: String): ExtractedStream {
+        streams[videoId]?.takeIf { s -> s.expiresAt?.let { it - Clock.System.now() > 5.minutes } ?: false }?.let { return it }
+        val started = System.nanoTime()
+        val stream = extractor.extract(videoId, hints, excludedClients = rejected[videoId].orEmpty())
+            ?: throw IOException("YouTube returned no playable stream")
+        Log.i("LunaYouTube", "stream from ${stream.clientName} ${stream.codecs} ${stream.bitrate} in ${(System.nanoTime() - started) / 1_000_000} ms")
+        streams[videoId] = stream
+        return stream
+    }
+
+    /** YouTube refused this link, so the next [stream] call tries a different client. */
+    fun reject(videoId: String) {
+        val failed = streams.remove(videoId) ?: return
+        rejected.merge(videoId, setOf(failed.profileId), Set<String>::plus)
+    }
+}

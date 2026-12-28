@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -47,11 +48,24 @@ class PlayerUi(val player: Player) {
     }
 
     /** Starts a fresh queue. Shuffle and repeat belonged to the old one. */
-    fun play(songs: List<Song>, index: Int = 0) {
+    fun play(songs: List<Song>, index: Int = 0, playlist: Long? = null) {
         player.repeatMode = Player.REPEAT_MODE_OFF
-        player.setMediaItems(songs.map(Song::toMediaItem), index, 0)
+        player.setMediaItems(songs.map { it.toMediaItem().from(playlist) }, index, 0)
         player.prepare()
         player.play()
+    }
+
+    /** Plays the last half minute of a song, to hear how it goes into the next one. */
+    fun playEnd(songs: List<Song>, index: Int, playlist: Long) {
+        play(songs, index, playlist)
+        player.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                val chosen = player.currentMediaItem?.mediaId == songs[index].id
+                if (chosen && player.duration == C.TIME_UNSET) return // not known until the song has loaded
+                player.removeListener(this)
+                if (chosen) player.seekTo((player.duration - 30_000).coerceAtLeast(0))
+            }
+        })
     }
 
     fun toggle() {

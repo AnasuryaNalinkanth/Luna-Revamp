@@ -34,7 +34,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -84,7 +84,7 @@ class PlaybackService : MediaSessionService() {
             .build()
         // Lets supported phones decode on their low-power audio chip. Its clock is too coarse to blend songs by.
         scope.launch {
-            Settings.now.map { it.transition == Transition.OFF }.distinctUntilChanged().collect { offload ->
+            combine(Settings.now, Library.playlists) { now, playlists -> now.transition == Transition.OFF && playlists.none { it.mix.on } }.distinctUntilChanged().collect { offload ->
                 val mode = if (offload) AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED else AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                     .setAudioOffloadPreferences(AudioOffloadPreferences.Builder().setAudioOffloadMode(mode).build()).build()
@@ -95,7 +95,7 @@ class PlaybackService : MediaSessionService() {
 
         queueFile = QueueFile(File(filesDir, "queue.json"))
         queueFile.load()?.let {
-            player.setMediaItems(it.songs.map(Song::toMediaItem), it.index, it.positionMs)
+            player.setMediaItems(it.songs.mapIndexed { i, song -> song.toMediaItem().from(it.playlists.getOrNull(i)) }, it.index, it.positionMs)
             player.repeatMode = it.repeatMode
         }
         player.addListener(object : Player.Listener {
@@ -166,6 +166,7 @@ class PlaybackService : MediaSessionService() {
         player.currentMediaItemIndex,
         player.currentPosition,
         player.repeatMode,
+        List(player.mediaItemCount) { player.getMediaItemAt(it).playlist },
     )
 
     /** Keeps the music going: when the last song starts, similar ones are added after it. */

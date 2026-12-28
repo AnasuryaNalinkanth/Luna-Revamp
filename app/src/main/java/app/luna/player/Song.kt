@@ -85,3 +85,14 @@ fun MediaItem.suggested(): MediaItem {
 }
 
 val MediaItem.isSuggested get() = mediaMetadata.extras?.getBoolean(SUGGESTED) == true
+
+private const val PLAYLIST = "playlist"
+
+/** Marks a song as queued from one of the listener's playlists, whose own mix then applies. */
+fun MediaItem.from(playlist: Long?): MediaItem {
+    if (playlist == null) return this
+    val extras = Bundle(mediaMetadata.extras ?: Bundle()).apply { putLong(PLAYLIST, playlist) }
+    return buildUpon().setMediaMetadata(mediaMetadata.buildUpon().setExtras(extras).build()).build()
+}
+
+val MediaItem.playlist get() = mediaMetadata.extras?.takeIf { it.containsKey(PLAYLIST) }?.getLong(PLAYLIST)

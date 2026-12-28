@@ -1,0 +1,103 @@
+package app.luna.player
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import kotlinx.serialization.Serializable
+import kotlin.math.roundToInt
+
+/** The transitions of one playlist. Kept by pair of songs, so moving songs around never puts one between the wrong two. */
+@Serializable
+data class PlaylistMix(val on: Boolean = false, val pairs: Map<String, Handover> = emptyMap()) {
+    fun between(old: Song, new: Song) = pairs["${old.id}>${new.id}"] ?: Handover()
+
+    fun with(old: Song, new: Song, handover: Handover) = copy(pairs = pairs + ("${old.id}>${new.id}" to handover))
+}
+
+/** How one song gives way to the next. */
+@Serializable
+data class Handover(val style: Style = Style.AUTO, val seconds: Int = 6) {
+    enum class Style(val title: String, val about: String, val timed: Boolean = true) {
+        AUTO("Auto", "Lines up the beats, or fades when the songs don't match", timed = false),
+        FADE("Fade", "One fades out while the other fades in"),
+        OVERLAP("Overlap", "Both play at full volume together"),
+        CUT_IN("Cut in", "The next song starts at full volume over the fading one"),
+        FADE_IN("Fade in", "The next song fades in, then the first one stops"),
+        NONE("No mix", "The first song plays to its end", timed = false),
+    }
+
+    /** How loud the old and the new song are, [progress] of the way through. */
+    fun volumes(progress: Float): Pair<Float, Float> = when (style) {
+        Style.OVERLAP -> 1f to 1f
+        Style.CUT_IN -> fadeOut(progress) to 1f
+        Style.FADE_IN -> 1f to fadeIn(progress)
+        else -> fadeOut(progress) to fadeIn(progress)
+    }
+}
+
+/** Sits between two songs of a playlist that has its mix on. */
+@Composable
+fun HandoverRow(handover: Handover, modifier: Modifier = Modifier, onClick: () -> Unit) =
+    Row(
+        modifier.fillMaxWidth().clickable(onClickLabel = "Change transition", role = Role.Button, onClick = onClick).padding(start = 36.dp, end = 20.dp).padding(vertical = 14.dp),
+        Arrangement.spacedBy(28.dp), Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Tune, null, Modifier.size(18.dp), Night.lilac)
+        Text(
+            handover.style.title + if (handover.style.timed) ", ${handover.seconds} seconds" else "",
+            style = MaterialTheme.typography.bodySmall, color = Night.lilac,
+        )
+    }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HandoverSheet(old: Song, new: Song, handover: Handover, onChange: (Handover) -> Unit, onListen: () -> Unit, onClose: () -> Unit) =
+    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Night.card) {
+        Column(Modifier.padding(bottom = 24.dp)) {
+            Text("${old.title} into ${new.title}", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium, maxLines = 2)
+            Handover.Style.entries.forEach { style ->
+                val chosen = style == handover.style
+                Row(
+                    Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton) { onChange(handover.copy(style = style)) }.padding(horizontal = 20.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(style.title, style = MaterialTheme.typography.bodyLarge, color = if (chosen) Night.lilac else Night.moon)
+                        Text(style.about, style = MaterialTheme.typography.bodySmall, color = Night.quiet)
+                    }
+                    if (chosen) Icon(Icons.Rounded.Check, null, tint = Night.lilac)
+                }
+            }
+            if (handover.style.timed) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                Text("${handover.seconds} seconds", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
+                Slider(
+                    handover.seconds.toFloat(), { onChange(handover.copy(seconds = it.roundToInt())) },
+                    Modifier.semantics { contentDescription = "Transition seconds" }, valueRange = 1f..12f, steps = 10,
+                )
+            }
+            if (handover.style != Handover.Style.NONE) ActionRow(Icons.Rounded.PlayArrow, "Hear it", onListen)
+        }
+    }

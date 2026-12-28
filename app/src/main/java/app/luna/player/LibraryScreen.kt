@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -102,12 +103,31 @@ fun PlaylistScreen(id: Long) {
     val playlist = Library.playlists.collectAsStateWithLifecycle().value.find { it.id == id } ?: return
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
-    SongsPage(playlist.name, count(playlist.songs.size), playlist.songs, actions = {
+    var editing by remember { mutableStateOf<Int?>(null) } // the first song of the pair
+    val songs = playlist.songs
+    val mix = playlist.mix
+    SongsPage(playlist.name, count(songs.size), songs, playlist = id, actions = {
+        if (songs.size > 1) IconAction(
+            Icons.Rounded.Tune, if (mix.on) "Turn off mix" else "Mix this playlist", { Library.setMix(id, mix.copy(on = !mix.on)) },
+            tint = if (mix.on) Night.lilac else Night.quiet,
+        )
         IconAction(Icons.Rounded.Edit, "Rename playlist", { renaming = true })
         IconAction(Icons.Rounded.DeleteOutline, "Delete playlist", { deleting = true })
     }) {
-        if (playlist.songs.isEmpty()) item { Message(Icons.AutoMirrored.Rounded.QueueMusic, "Nothing here yet", "Open a song's menu and choose Add to playlist.") }
-        songs(playlist.songs) { SongMenu(it, playlistId = id) }
+        if (songs.isEmpty()) item { Message(Icons.AutoMirrored.Rounded.QueueMusic, "Nothing here yet", "Open a song's menu and choose Add to playlist.") }
+        itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
+            Column(Modifier.animateItem()) {
+                SongRow(song, { luna.player?.play(songs, index, id) }, menu = SongMenu(song, playlistId = id))
+                if (mix.on && index < songs.lastIndex) HandoverRow(mix.between(song, songs[index + 1])) { editing = index }
+            }
+        }
+    }
+    editing?.takeIf { it < songs.lastIndex }?.let { index ->
+        val (old, new) = songs[index] to songs[index + 1]
+        HandoverSheet(
+            old, new, mix.between(old, new), { Library.setMix(id, mix.with(old, new, it)) },
+            { luna.player?.playEnd(songs, index, id) }, { editing = null },
+        )
     }
     if (renaming) NameDialog("Rename playlist", playlist.name, "Save", { renaming = false }) { Library.renamePlaylist(id, it) }
     if (deleting) AlertDialog(
@@ -119,7 +139,7 @@ fun PlaylistScreen(id: Long) {
 }
 
 @Composable
-private fun SongsPage(title: String, about: String, playable: List<Song>, actions: @Composable RowScope.() -> Unit = {}, content: LazyListScope.() -> Unit) = Column {
+private fun SongsPage(title: String, about: String, playable: List<Song>, playlist: Long? = null, actions: @Composable RowScope.() -> Unit = {}, content: LazyListScope.() -> Unit) = Column {
     BackBar(actions)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -128,7 +148,7 @@ private fun SongsPage(title: String, about: String, playable: List<Song>, action
                     Text(title, style = MaterialTheme.typography.headlineLarge)
                     Text(about, color = Night.quiet)
                 }
-                PlayButtons(playable)
+                PlayButtons(playable, playlist = playlist)
             }
         }
         content()

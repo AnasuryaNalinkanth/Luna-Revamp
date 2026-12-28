@@ -202,13 +202,13 @@ fun LazyListScope.songs(songs: List<Song>, menu: (Song) -> SongMenu = { SongMenu
 
 /** The big round Play with Shuffle beside it. */
 @Composable
-fun PlayButtons(songs: List<Song>, modifier: Modifier = Modifier) {
+fun PlayButtons(songs: List<Song>, modifier: Modifier = Modifier, playlist: Long? = null) {
     val luna = LocalLuna.current
     Row(modifier, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        FilledIconButton({ luna.player?.play(songs) }, Modifier.size(56.dp), songs.isNotEmpty()) {
+        FilledIconButton({ luna.player?.play(songs, playlist = playlist) }, Modifier.size(56.dp), songs.isNotEmpty()) {
             Icon(Icons.Rounded.PlayArrow, "Play all", Modifier.size(32.dp))
         }
-        FilledTonalIconButton({ luna.player?.play(songs.shuffled()) }, Modifier.size(48.dp), songs.isNotEmpty()) {
+        FilledTonalIconButton({ luna.player?.play(songs.shuffled(), playlist = playlist) }, Modifier.size(48.dp), songs.isNotEmpty()) {
             Icon(Icons.Rounded.Shuffle, "Shuffle all")
         }
     }

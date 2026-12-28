@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -40,22 +41,25 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         val now = Settings.now.value
         val length = main.duration
         val item = main.currentMediaItem
-        if (now.transition == Transition.OFF || !main.isPlaying || main.repeatMode == Player.REPEAT_MODE_ONE || !main.hasNextMediaItem() ||
+        if (!main.isPlaying || main.repeatMode == Player.REPEAT_MODE_ONE || !main.hasNextMediaItem() ||
             length == C.TIME_UNSET || item == null
         ) {
             drop()
             return 500
         }
         val next = main.getMediaItemAt(main.nextMediaItemIndex)
+        val handover = handover(item, next, now)
+        if (handover.style == Handover.Style.NONE) {
+            drop()
+            return 500
+        }
         var mix: Mix? = null
-        if (now.transition == Transition.MIX) {
-            val album = item.toSong().albumId
-            if (album != null && album == next.toSong().albumId) return 500 // albums already flow the way they were made to
+        if (handover.style == Handover.Style.AUTO) {
             val old = listener.edges(item.mediaId)
             val new = listener.edges(next.mediaId)
             mix = if (old != null && new != null) planMix(old, new)?.takeIf { it.outMs + it.lengthMs * it.speed <= length } else null
         }
-        val fade = fadeFor(now.crossfadeSeconds, length)
+        val fade = fadeFor(handover.seconds, length)
         val start = mix?.outMs ?: (length - fade)
         val left = start - main.currentPosition
         if (left > LOAD_AHEAD_MS) {
@@ -73,12 +77,25 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         if (left > 0) return left.coerceAtMost(250)
         if (left > -1000 && helper.playbackState == Player.STATE_READY) {
             if (left < -60) helper.seekTo(main.currentPosition) // a late start must not repeat what was just heard
-            blend(start, mix?.lengthMs ?: fade, mix)
+            blend(start, mix?.lengthMs ?: fade, mix, handover)
         }
         return 250
     }
 
-    private suspend fun blend(start: Long, fade: Long, mix: Mix?) {
+    /** A playlist's own mix comes before the setting, because the listener made it for those songs. */
+    private fun handover(old: MediaItem, new: MediaItem, now: Settings.Values): Handover {
+        val playlist = old.playlist?.takeIf { it == new.playlist }?.let { id -> Library.playlists.value.find { it.id == id } }
+        if (playlist?.mix?.on == true) return playlist.mix.between(old.toSong(), new.toSong())
+        val album = old.toSong().albumId
+        return when (now.transition) {
+            Transition.OFF -> Handover(Handover.Style.NONE)
+            Transition.CROSSFADE -> Handover(Handover.Style.FADE, now.crossfadeSeconds)
+            // Albums already flow the way they were made to.
+            Transition.MIX -> Handover(if (album != null && album == new.toSong().albumId) Handover.Style.NONE else Handover.Style.AUTO, now.crossfadeSeconds)
+        }
+    }
+
+    private suspend fun blend(start: Long, fade: Long, mix: Mix?, handover: Handover) {
         try {
             helper.volume = 1f
             helper.play()
@@ -117,8 +134,8 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
                     }
                 }
                 if (fadeFrom >= 0) {
-                    helper.volume = fadeOut((gone - fadeFrom) / (1 - fadeFrom))
-                    main.volume = fadeIn(if (mix == null) main.currentPosition.toFloat() / fade else (gone - fadeFrom) / (1 - fadeFrom))
+                    helper.volume = handover.volumes((gone - fadeFrom) / (1 - fadeFrom)).first
+                    main.volume = handover.volumes(if (mix == null) main.currentPosition.toFloat() / fade else (gone - fadeFrom) / (1 - fadeFrom)).second
                 }
                 delay(30)
             }

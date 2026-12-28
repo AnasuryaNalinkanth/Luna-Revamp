@@ -7,7 +7,14 @@ import java.io.File
 import java.io.FileNotFoundException
 
 @Serializable
-data class SavedQueue(val songs: List<Song>, val index: Int, val positionMs: Long, val repeatMode: Int = 0)
+data class SavedQueue(
+    val songs: List<Song>,
+    val index: Int,
+    val positionMs: Long,
+    val repeatMode: Int = 0,
+    /** For each song, the listener's playlist it was queued from. */
+    val playlists: List<Long?> = emptyList(),
+)
 
 /** The queue on disk. AtomicFile keeps the previous copy if the app is killed while saving. */
 class QueueFile(file: File) {

@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
-data class Playlist(val id: Long, val name: String, val songs: List<Song>)
+data class Playlist(val id: Long, val name: String, val songs: List<Song>, val mix: PlaylistMix = PlaylistMix())
 
 /** Likes, playlists, saved albums and history. The database owns them, and screens only see what was read back from it. */
 object Library {
@@ -67,6 +67,8 @@ object Library {
 
     fun renamePlaylist(id: Long, name: String) = change { db.update("playlists", values("name" to name), "id = $id", null) }
 
+    fun setMix(id: Long, mix: PlaylistMix) = change { db.update("playlists", values("mix" to lunaJson.encodeToString(mix)), "id = $id", null) }
+
     fun deletePlaylist(id: Long) = change {
         db.delete("playlist_songs", "playlistId = $id", null)
         db.delete("playlists", "id = $id", null)
@@ -106,9 +108,9 @@ object Library {
         _liked.value = songs("likes JOIN songs ON id = songId ORDER BY at DESC")
         _recent.value = songs("history JOIN songs ON id = songId ORDER BY at DESC LIMIT 50")
         _saved.value = read("SELECT json FROM saved ORDER BY at DESC") { lunaJson.decodeFromString<Collection>(it.getString(0)) }
-        _playlists.value = read("SELECT id, name FROM playlists ORDER BY id DESC") {
+        _playlists.value = read("SELECT id, name, mix FROM playlists ORDER BY id DESC") {
             val id = it.getLong(0)
-            Playlist(id, it.getString(1), songs("playlist_songs JOIN songs ON id = songId WHERE playlistId = $id ORDER BY position"))
+            Playlist(id, it.getString(1), songs("playlist_songs JOIN songs ON id = songId WHERE playlistId = $id ORDER BY position"), it.getString(2)?.let(lunaJson::decodeFromString) ?: PlaylistMix())
         }
     }
 
@@ -122,16 +124,18 @@ object Library {
     }
 
     /** Songs and albums are kept as JSON, so new fields do not need a new table layout. */
-    private class Tables(context: Context) : SQLiteOpenHelper(context, "library.db", null, 1) {
+    private class Tables(context: Context) : SQLiteOpenHelper(context, "library.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE songs (id TEXT PRIMARY KEY, json TEXT NOT NULL)")
             db.execSQL("CREATE TABLE likes (songId TEXT PRIMARY KEY, at INTEGER NOT NULL)")
             db.execSQL("CREATE TABLE history (songId TEXT PRIMARY KEY, at INTEGER NOT NULL)")
             db.execSQL("CREATE TABLE saved (id TEXT PRIMARY KEY, json TEXT NOT NULL, at INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE playlists (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)")
+            db.execSQL("CREATE TABLE playlists (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, mix TEXT)")
             db.execSQL("CREATE TABLE playlist_songs (playlistId INTEGER, songId TEXT, position INTEGER, PRIMARY KEY (playlistId, songId))")
         }
 
-        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+            if (oldVersion < 2) db.execSQL("ALTER TABLE playlists ADD COLUMN mix TEXT")
+        }
     }
 }

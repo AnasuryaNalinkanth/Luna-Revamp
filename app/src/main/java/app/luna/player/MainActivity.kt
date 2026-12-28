@@ -231,7 +231,7 @@ private fun SongRow(
     var fixing by remember { mutableStateOf(false) }
     val fixes by BrokenSongs.fixes.collectAsStateWithLifecycle()
     val failed by BrokenSongs.failed.collectAsStateWithLifecycle()
-    val problem = if (song.id in failed) "Didn't play" else if (song.id in fixes) "Fixed" else null
+    val problem = failed[song.id]?.let { "Didn't play: $it" } ?: if (song.id in fixes) "Fixed" else null
     val status = when (download?.state) {
         null -> null
         SongDownload.State.WAITING -> if (download.percent > 0) "Paused at ${download.percent}%" else "Waiting to download"
@@ -379,6 +379,7 @@ private fun PlayerBar(player: Player) {
     var playing by remember { mutableStateOf(player.isPlaying) }
     var state by remember { mutableIntStateOf(player.playbackState) }
     var error by remember { mutableStateOf<PlaybackException?>(player.playerError) }
+    val failed by BrokenSongs.failed.collectAsStateWithLifecycle()
 
     DisposableEffect(player) {
         var waitingSince = 0L
@@ -405,7 +406,10 @@ private fun PlayerBar(player: Player) {
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text(title.toString(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            error?.let { Text("Couldn't play this song: ${it.cause?.message ?: it.errorCodeName}", color = MaterialTheme.colorScheme.error) }
+            if (error != null) {
+                val reason = failed[player.currentMediaItem?.mediaId]
+                Text(reason?.let { "Couldn't play this song: $it" } ?: "No internet connection", color = MaterialTheme.colorScheme.error)
+            }
             SeekBar(player, playing)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ player.seekToPrevious() }) { Text("Previous") }

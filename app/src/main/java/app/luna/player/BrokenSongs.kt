@@ -9,17 +9,17 @@ import kotlinx.coroutines.flow.update
 
 /** What Luna knows about songs that won't play: which ones, what replaces them, and whether to skip them. */
 object BrokenSongs {
-    /** Failures in a row before Luna stops skipping. By then the connection is a likelier cause than the songs. */
+    /** Failures in a row before Luna stops skipping and plays downloads. Catches failures that [isConnectionFailure] misses. */
     const val MAX_SKIPS = 3
 
     private lateinit var settings: SharedPreferences
     private lateinit var fixesFile: SharedPreferences
-    private val _failed = MutableStateFlow(emptySet<String>())
+    private val _failed = MutableStateFlow(emptyMap<String, String>())
     private val _fixes = MutableStateFlow(emptyMap<String, String>())
     private val _autoSkip = MutableStateFlow(true)
 
-    /** IDs of songs that failed since Luna started. Not saved, because many failures are temporary. */
-    val failed: StateFlow<Set<String>> = _failed
+    /** Song ID to why it failed, since Luna started. Not saved, because many failures are temporary. */
+    val failed: StateFlow<Map<String, String>> = _failed
 
     /** Song ID to the ID of the video that plays instead. */
     val fixes: StateFlow<Map<String, String>> = _fixes
@@ -37,7 +37,7 @@ object BrokenSongs {
         settings.edit { putBoolean("autoSkip", on) }
     }
 
-    fun markFailed(songId: String) = _failed.update { it + songId }
+    fun markFailed(songId: String, reason: String) = _failed.update { it + (songId to reason) }
 
     fun markPlayed(songId: String) = _failed.update { it - songId }
 

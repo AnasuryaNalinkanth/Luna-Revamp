@@ -3,6 +3,11 @@ package app.luna.player
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -15,6 +20,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
@@ -41,6 +48,15 @@ class PlaybackService : MediaSessionService() {
     private var justChosen = false
     private var failuresInARow = 0
 
+    /** A song stopped by a lost connection carries on by itself until then. Later, sudden music would be a surprise. */
+    private var resumeUntil = 0L
+    private val internetBack = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) return
+            if (player.playerError != null && player.playWhenReady && SystemClock.elapsedRealtime() < resumeUntil) player.prepare()
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         // Finished downloads play from the phone. Anything else streams, and streaming never touches the saved files.
@@ -49,7 +65,12 @@ class PlaybackService : MediaSessionService() {
             .setUpstreamDataSourceFactory(YouTubeDataSource.Factory())
             .setCacheWriteDataSinkFactory(null)
             .setCacheKeyFactory { if (Downloads.isDone(it.uri)) it.uri.toString() else "stream" }
-        player = ExoPlayer.Builder(this, ProgressiveMediaSource.Factory(songs))
+        // Each retry can take 10 seconds, which is only silence when there is no internet to retry on.
+        val retries = object : DefaultLoadErrorHandlingPolicy() {
+            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo) =
+                if (hasInternet()) super.getRetryDelayMsFor(loadErrorInfo) else C.TIME_UNSET
+        }
+        player = ExoPlayer.Builder(this, ProgressiveMediaSource.Factory(songs).setLoadErrorHandlingPolicy(retries))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -80,11 +101,17 @@ class PlaybackService : MediaSessionService() {
 
             override fun onPlayerError(error: PlaybackException) {
                 // A song the listener picked shows its error. Otherwise the music carries on with what is on the phone.
-                val offline = isOffline()
-                if (!offline) player.currentMediaItem?.let { BrokenSongs.markFailed(it.mediaId) }
+                val noConnection = isConnectionFailure(error) || !hasInternet()
+                if (!noConnection) player.currentMediaItem?.let { BrokenSongs.markFailed(it.mediaId, error.cause?.message ?: error.errorCodeName) }
                 failuresInARow++
+                resumeUntil = if (hasInternet()) 0 else SystemClock.elapsedRealtime() + 60_000
                 if (justChosen || !player.playWhenReady) return
-                if (offline) playNextDownloaded() else if (BrokenSongs.autoSkip.value) skipBroken()
+                when {
+                    noConnection -> playNextDownloaded()
+                    !BrokenSongs.autoSkip.value -> return
+                    failuresInARow >= BrokenSongs.MAX_SKIPS -> playNextDownloaded()
+                    else -> skipBroken()
+                }
             }
 
             override fun onEvents(player: Player, events: Player.Events) {
@@ -102,6 +129,8 @@ class PlaybackService : MediaSessionService() {
                 }
             }
         })
+
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(internetBack, Handler(Looper.getMainLooper()))
 
         val openApp = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         session = MediaSession.Builder(this, player).setSessionActivity(openApp).setCallback(Callback()).build()
@@ -147,10 +176,7 @@ class PlaybackService : MediaSessionService() {
 
     private fun downloaded() = Downloads.songs.value.values.filter { it.state == SongDownload.State.DONE }.map { it.song }
 
-    private fun isOffline() = getSystemService(ConnectivityManager::class.java).activeNetwork == null
-
     private fun skipBroken() {
-        if (failuresInARow >= BrokenSongs.MAX_SKIPS) return
         val broken = player.currentMediaItem?.mediaId ?: return
         if (!player.hasNextMediaItem()) fillAfter(broken)
         scope.launch {
@@ -162,6 +188,13 @@ class PlaybackService : MediaSessionService() {
             player.prepare()
         }
     }
+
+    /**
+     * Android's own check that the network reaches the internet, not just that one is connected. The error alone is not
+     * enough: when only some requests get through, the YouTube library can call a good song unavailable.
+     */
+    private fun hasInternet() = getSystemService(ConnectivityManager::class.java)
+        .run { getNetworkCapabilities(activeNetwork) }?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
 
     private fun playNextDownloaded() {
         val songs = downloaded()
@@ -185,6 +218,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
+        getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(internetBack)
         scope.cancel()
         queueFile.save(currentQueue())
         session?.release()

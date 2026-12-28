@@ -10,11 +10,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.metrolist.innertubex.extraction.AudioQuality
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen() = Column(Modifier.fillMaxSize()) {
@@ -30,6 +33,7 @@ fun SettingsScreen() = Column(Modifier.fillMaxSize()) {
         Quality("Streaming quality", now.streaming) { Settings.change(now.copy(streaming = it)) }
         Quality("Download quality", now.downloading) { Settings.change(now.copy(downloading = it)) }
         SectionTitle("Playback")
+        Transitions(now)
         SettingRow("Skip broken songs", "Move on when a song won't play", { Settings.change(now.copy(autoSkip = !now.autoSkip)) }) { Switch(now.autoSkip, null) }
         SectionTitle("About")
         SettingRow("Check for updates", checked, {
@@ -49,8 +53,23 @@ fun SettingsScreen() = Column(Modifier.fillMaxSize()) {
 }
 
 @Composable
-private fun Quality(title: String, chosen: AudioQuality, onChoose: (AudioQuality) -> Unit) {
-    val names = listOf(AudioQuality.LOW to "Save data", AudioQuality.AUTO to "Automatic", AudioQuality.HIGH to "Best")
+private fun Transitions(now: Settings.Values) {
+    Choice("Between songs", listOf(Transition.OFF to "Off", Transition.CROSSFADE to "Crossfade"), now.transition) { Settings.change(now.copy(transition = it)) }
+    if (now.transition == Transition.CROSSFADE) Column(Modifier.padding(horizontal = 20.dp)) {
+        Text("Blend for ${now.crossfadeSeconds} seconds", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
+        Slider(
+            now.crossfadeSeconds.toFloat(), { Settings.change(now.copy(crossfadeSeconds = it.roundToInt())) },
+            Modifier.semantics { contentDescription = "Crossfade seconds" }, valueRange = 1f..12f, steps = 10,
+        )
+    }
+}
+
+@Composable
+private fun Quality(title: String, chosen: AudioQuality, onChoose: (AudioQuality) -> Unit) =
+    Choice(title, listOf(AudioQuality.LOW to "Save data", AudioQuality.AUTO to "Automatic", AudioQuality.HIGH to "Best"), chosen, onChoose)
+
+@Composable
+private fun <T> Choice(title: String, names: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Unit) {
     Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
         Text(title, Modifier.padding(bottom = 10.dp), style = MaterialTheme.typography.bodyLarge)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {

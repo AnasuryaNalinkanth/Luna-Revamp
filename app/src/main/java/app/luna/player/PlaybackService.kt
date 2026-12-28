@@ -33,6 +33,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -43,6 +45,7 @@ class PlaybackService : MediaSessionService() {
     private val oneAtATime = Dispatchers.IO.limitedParallelism(1)
     private lateinit var queueFile: QueueFile
     private lateinit var player: ExoPlayer
+    private lateinit var crossfade: Crossfade
     private var session: MediaSession? = null
     private var filling: Job? = null
 
@@ -73,16 +76,22 @@ class PlaybackService : MediaSessionService() {
             override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo) =
                 if (hasInternet()) super.getRetryDelayMsFor(loadErrorInfo) else C.TIME_UNSET
         }
-        player = ExoPlayer.Builder(this, ProgressiveMediaSource.Factory(songs).setLoadErrorHandlingPolicy(retries))
+        val sources = ProgressiveMediaSource.Factory(songs).setLoadErrorHandlingPolicy(retries)
+        player = ExoPlayer.Builder(this, sources)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
-        // Lets supported phones decode on their low-power audio chip.
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setAudioOffloadPreferences(
-                AudioOffloadPreferences.Builder().setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED).build(),
-            ).build()
+        // Lets supported phones decode on their low-power audio chip. Its clock is too coarse to blend songs by.
+        scope.launch {
+            Settings.now.map { it.transition == Transition.OFF }.distinctUntilChanged().collect { offload ->
+                val mode = if (offload) AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED else AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .setAudioOffloadPreferences(AudioOffloadPreferences.Builder().setAudioOffloadMode(mode).build()).build()
+            }
+        }
+        crossfade = Crossfade(this, player, sources)
+        scope.launch { crossfade.run() }
 
         queueFile = QueueFile(File(filesDir, "queue.json"))
         queueFile.load()?.let {
@@ -95,8 +104,7 @@ class PlaybackService : MediaSessionService() {
                 if (justChosen) failuresInARow = 0
             }
 
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (!isPlaying) return
+            private fun onSongHeard() {
                 justChosen = false
                 failuresInARow = 0
                 val song = player.currentMediaItem?.toSong() ?: return
@@ -121,6 +129,8 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onEvents(player: Player, events: Player.Events) {
+                // Both, because playing carries on without a break when one song follows another.
+                if (player.isPlaying && events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) onSongHeard()
                 if (events.containsAny(
                         Player.EVENT_TIMELINE_CHANGED,
                         Player.EVENT_MEDIA_ITEM_TRANSITION,
@@ -237,6 +247,7 @@ class PlaybackService : MediaSessionService() {
         queueFile.save(currentQueue())
         session?.release()
         session = null
+        crossfade.release()
         player.release()
         super.onDestroy()
     }

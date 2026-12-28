@@ -8,12 +8,17 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
+/** How one song gives way to the next. One choice, so two ways can never be on at once. */
+enum class Transition { OFF, CROSSFADE }
+
 object Settings {
     @Serializable
     data class Values(
         val autoSkip: Boolean = true,
         val streaming: AudioQuality = AudioQuality.AUTO,
         val downloading: AudioQuality = AudioQuality.HIGH,
+        val transition: Transition = Transition.OFF,
+        val crossfadeSeconds: Int = 6,
     )
 
     private lateinit var file: SharedPreferences

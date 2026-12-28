@@ -6,7 +6,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -16,6 +20,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -30,22 +36,20 @@ fun HomeScreen() {
     val settings by Settings.now.collectAsStateWithLifecycle()
     val account by Account.state.collectAsStateWithLifecycle()
     val home = rememberLoaded("home") { YouTube.home() }
-    Box {
-        NightSky(Modifier.height(320.dp))
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            item {
-                Row(Modifier.statusBarsPadding().padding(start = 20.dp, end = 14.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(greeting(LocalTime.now().hour), Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
-                    IconButton({ luna.open(Page.Settings) }, Modifier.semantics { contentDescription = "Account and settings" }) { Avatar(36.dp) }
-                }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalDock.current)) {
+        item {
+            Row(Modifier.statusBarsPadding().padding(start = 20.dp, end = 14.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(greeting(LocalTime.now().hour), Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
+                IconButton({ luna.open(Page.Settings) }, Modifier.size(48.dp).semantics { contentDescription = "Account and settings" }) { Avatar(44.dp) }
             }
-            if (settings.offerImport && account == Account.State.SignedOut) item { ImportOffer() }
-            if (recent.isNotEmpty()) item { RecentGrid(recent.take(6)) }
-            when (home) {
-                is Loaded.Loading -> item { ShelvesPlaceholder() }
-                is Loaded.Failed -> item { LoadFailed(home) }
-                is Loaded.Done -> items(home.value) { ShelfRow(it.copy(items = AiArtists.allowed(it.items))) }
-            }
+        }
+        if (settings.offerImport && account == Account.State.SignedOut) item { ImportOffer() }
+        item { Shortcuts() }
+        if (recent.isNotEmpty()) item { ShelfRow(Shelf("Recently played", recent.take(12)), 212.dp) }
+        when (home) {
+            is Loaded.Loading -> item { ShelvesPlaceholder() }
+            is Loaded.Failed -> item { LoadFailed(home) }
+            is Loaded.Done -> items(home.value) { ShelfRow(it.copy(items = AiArtists.allowed(it.items))) }
         }
     }
 }
@@ -53,7 +57,7 @@ fun HomeScreen() {
 /** Shown on Home until the listener signs in or skips it. Settings always has it. */
 @Composable
 private fun ImportOffer() = Column(
-    Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Night.moon.copy(alpha = 0.09f)).padding(16.dp),
+    Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Night.raised).padding(16.dp),
 ) {
     val luna = LocalLuna.current
     Text("Already use YouTube Music?", style = MaterialTheme.typography.titleMedium)
@@ -71,23 +75,36 @@ internal fun greeting(hour: Int) = when (hour) {
     else -> "Up late?"
 }
 
-/** The last songs played, two to a row. */
+/** One tap to the listener's own music, two to a row. */
 @Composable
-private fun RecentGrid(songs: List<Song>) = Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(10.dp)) {
+private fun Shortcuts() {
     val luna = LocalLuna.current
-    songs.chunked(2).forEach { pair ->
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            pair.forEach { song ->
-                Row(
-                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(Night.moon.copy(alpha = 0.09f))
-                        .clickable { luna.player?.play(listOf(song)) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Cover(song.artwork, 56.dp, shape = RoundedCornerShape(0.dp))
-                    Text(song.title, Modifier.padding(horizontal = 10.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-                }
+    val playlists by Library.playlists.collectAsStateWithLifecycle()
+    val saved by Library.saved.collectAsStateWithLifecycle()
+    val own = playlists.map { Triple(it.name, it.songs.firstOrNull()?.artwork, Page.MyPlaylist(it.id)) } +
+        saved.map { Triple(it.title, it.artwork, Page.Details(it)) }
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Shortcut("Liked", { luna.open(Page.Liked) }) { ShortcutIcon(Icons.Rounded.Favorite) }
+            Shortcut("Downloads", { luna.open(Page.Downloaded) }) { ShortcutIcon(Icons.Rounded.Download) }
+        }
+        own.take(4).chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pair.forEach { (name, artwork, page) -> Shortcut(name, { luna.open(page) }) { Cover(artwork, 58.dp, shape = RectangleShape) } }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
-            if (pair.size == 1) Spacer(Modifier.weight(1f))
         }
     }
 }
+
+@Composable
+private fun RowScope.Shortcut(name: String, onClick: () -> Unit, picture: @Composable () -> Unit) = Row(
+    Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(Night.raised).clickable(onClick = onClick),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    picture()
+    Text(name, Modifier.padding(start = 11.dp, end = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+}
+
+@Composable
+private fun ShortcutIcon(icon: ImageVector) = Box(Modifier.size(58.dp).background(Night.purple), Alignment.Center) { Icon(icon, null, tint = Night.moon) }

@@ -29,6 +29,7 @@ The app is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 - [InnerTubeX](https://github.com/MetrolistGroup/innertubex) finds and streams the music (GPL-3.0).
 - [Media3](https://github.com/androidx/media) plays it (Apache-2.0).
+- [Funnel Display and Funnel Sans](https://github.com/Dicotype/Funnel) are the typefaces ([OFL-1.1](licenses/Funnel-OFL.txt)).
 
 ## Licence
 

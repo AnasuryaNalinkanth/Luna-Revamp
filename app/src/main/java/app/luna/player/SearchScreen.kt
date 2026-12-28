@@ -47,10 +47,10 @@ fun SearchScreen() {
     }
     // Focusable so focus lands here, not back in the search box, once a search is done.
     Column(Modifier.fillMaxSize().statusBarsPadding().focusable()) {
-        Text("Search", Modifier.padding(start = 20.dp, top = 20.dp, bottom = 14.dp), style = MaterialTheme.typography.headlineLarge)
+        Spacer(Modifier.height(16.dp))
         SearchField(text, "Songs, albums, artists", { text = it }, { text = ""; query = "" }) { search(text.trim()) }
         if (query.isEmpty() && settings.searches.isEmpty()) return@Column Message(Icons.Rounded.Search, "Find something to play", "Search for a song, album, artist or playlist.")
-        if (query.isEmpty()) return@Column LazyColumn {
+        if (query.isEmpty()) return@Column LazyColumn(contentPadding = PaddingValues(bottom = LocalDock.current)) {
             item {
                 Row(Modifier.fillMaxWidth().padding(end = 12.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     SectionTitle("Recent searches")
@@ -59,8 +59,8 @@ fun SearchScreen() {
             }
             items(settings.searches) { ActionRow(Icons.Rounded.History, it) { search(it) } }
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(kinds) { (value, name) -> FilterChip(kind == value, { kind = value }, { Text(name) }, shape = CircleShape) }
+        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(kinds) { (value, name) -> Choice(name, kind == value) { kind = value } }
         }
         val chosen = kind
         val found = rememberLoaded("search $chosen $query") { if (chosen == null) YouTube.searchSongs(query) else YouTube.search(query, chosen) }
@@ -79,13 +79,15 @@ fun SearchScreen() {
 @Composable
 fun SearchField(text: String, hint: String, onChange: (String) -> Unit, onClear: () -> Unit, onSearch: () -> Unit) = TextField(
     text, onChange, Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-    placeholder = { Text(hint) }, singleLine = true, shape = CircleShape,
+    textStyle = MaterialTheme.typography.bodyLarge, placeholder = { Text(hint) }, singleLine = true, shape = CircleShape,
     leadingIcon = { Icon(Icons.Rounded.Search, null) },
-    trailingIcon = { if (text.isNotEmpty()) IconAction(Icons.Rounded.Close, "Clear", onClear) },
+    trailingIcon = { if (text.isNotEmpty()) IconAction(Icons.Rounded.Close, "Clear", onClear, tint = Night.sky) },
     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
     keyboardActions = KeyboardActions(onSearch = { onSearch() }),
     colors = TextFieldDefaults.colors(
-        focusedContainerColor = Night.raised, unfocusedContainerColor = Night.raised, cursorColor = Night.lilac,
+        focusedContainerColor = Night.moon, unfocusedContainerColor = Night.moon, cursorColor = Night.purple,
+        focusedTextColor = Night.sky, unfocusedTextColor = Night.sky, focusedPlaceholderColor = Night.deepPurple, unfocusedPlaceholderColor = Night.deepPurple,
+        focusedLeadingIconColor = Night.sky, unfocusedLeadingIconColor = Night.sky,
         focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
     ),
 )
@@ -93,7 +95,7 @@ fun SearchField(text: String, hint: String, onChange: (String) -> Unit, onClear:
 @Composable
 private fun Results(found: List<MusicItem>) {
     val luna = LocalLuna.current
-    LazyColumn {
+    LazyColumn(contentPadding = PaddingValues(bottom = LocalDock.current)) {
         items(found) { item ->
             when (item) {
                 // Playing one result starts a queue of similar songs, not the other search results.
@@ -111,7 +113,7 @@ fun CollectionRow(item: Collection) {
         Modifier.fillMaxWidth().clickable { luna.open(Page.Details(item)) }.padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cover(item.artwork, 60.dp, shape = if (item.kind == Collection.Kind.ARTIST) CircleShape else RoundedCornerShape(8.dp))
+        Cover(item.artwork, 60.dp, shape = if (item.kind == Collection.Kind.ARTIST) CircleShape else RoundedCornerShape(10.dp))
         Column(Modifier.padding(start = 14.dp)) {
             Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             Text(item.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Night.quiet)

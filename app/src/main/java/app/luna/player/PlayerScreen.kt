@@ -5,6 +5,7 @@ import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -34,9 +35,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,47 +60,33 @@ fun PlayerScreen(ui: PlayerUi, onClose: () -> Unit) {
     val luna = LocalLuna.current
     var queueOpen by remember { mutableStateOf(false) }
     var pulled by remember { mutableFloatStateOf(0f) }
+    val tint = rememberTint(song.artwork)
     BackHandler(onBack = onClose)
 
     Box(
-        Modifier.fillMaxSize().graphicsLayer { translationY = pulled }.background(Color.Black).draggable(
+        Modifier.fillMaxSize().graphicsLayer { translationY = pulled }.background(tint.sky).draggable(
             rememberDraggableState { pulled = (pulled + it).coerceAtLeast(0f) }, Orientation.Vertical,
             onDragStopped = { speed -> if (pulled > CLOSE_AFTER || speed > 2000) onClose() else pulled = 0f },
         ),
     ) {
-        NightSky()
-        Column(Modifier.safeDrawingPadding().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                IconAction(Icons.Rounded.KeyboardArrowDown, "Close player", onClose, tint = Night.moon, size = 32.dp)
-                IconAction(Icons.Rounded.MoreVert, "Options for ${song.title}", { luna.showMenu(SongMenu(song)) }, tint = Night.moon)
-            }
-            PlayerCover(ui, Modifier.weight(1f))
-            Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineSmall)
-                    val artist = song.artistId?.let { Collection(it, song.artist, "Artist", null, Collection.Kind.ARTIST) }
-                    Text(song.artist, Modifier.clickable(artist != null, "Go to artist") { artist?.let { luna.open(Page.Details(it)) } }.padding(vertical = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = Night.quiet)
+        BoxWithConstraints {
+            if (maxWidth > maxHeight) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    PlayerCover(ui, Modifier.weight(1f))
+                    Column(Modifier.weight(1f).navigationBarsPadding()) { Controls(ui, song, tint) { queueOpen = true } }
                 }
-                LikeButton(song)
+            } else {
+                Column(Modifier.navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    PlayerCover(ui, Modifier.weight(1f))
+                    Controls(ui, song, tint) { queueOpen = true }
+                }
             }
-            if (ui.error != null) Text(errorText(song), Modifier.fillMaxWidth().padding(top = 10.dp), color = Night.warning, style = MaterialTheme.typography.bodyMedium)
-            SeekBar(ui, Modifier.padding(top = 12.dp))
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                IconAction(Icons.Rounded.Shuffle, "Shuffle what's next", ui::shuffleUpcoming)
-                IconAction(Icons.Rounded.SkipPrevious, "Previous", ui::previous, Modifier.size(56.dp), Night.moon, 40.dp)
-                PlayPause(ui, 40.dp, Modifier.size(76.dp).background(Night.purple, CircleShape), Color.White)
-                IconAction(Icons.Rounded.SkipNext, "Next", ui::next, Modifier.size(56.dp), Night.moon, 40.dp)
-                IconAction(
-                    if (ui.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                    when (ui.repeat) { Player.REPEAT_MODE_OFF -> "Repeat is off"; Player.REPEAT_MODE_ALL -> "Repeating the queue"; else -> "Repeating this song" },
-                    ui::cycleRepeat, tint = if (ui.repeat == Player.REPEAT_MODE_OFF) Night.quiet else Night.lilac,
-                )
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp), Arrangement.SpaceBetween) {
-                DownloadButton(song)
-                SleepButton()
-                IconAction(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", { queueOpen = true }, tint = Night.moon)
-            }
+        }
+        Row(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+            IconAction(Icons.Rounded.KeyboardArrowDown, "Close player", onClose, Modifier.glass(), Color.White, 30.dp)
+            Spacer(Modifier.weight(1f))
+            SleepButton()
+            IconAction(Icons.Rounded.MoreVert, "Options for ${song.title}", { luna.showMenu(SongMenu(song)) }, Modifier.glass(), Color.White)
         }
     }
     if (queueOpen) ModalBottomSheet({ queueOpen = false }, containerColor = Night.card) {
@@ -101,48 +97,116 @@ fun PlayerScreen(ui: PlayerUi, onClose: () -> Unit) {
     }
 }
 
+/** Everything under the cover, or beside it when the phone is on its side. */
+@Composable
+private fun Controls(ui: PlayerUi, song: Song, tint: Tint, onQueue: () -> Unit) {
+    val luna = LocalLuna.current
+    Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 24.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineLarge, color = tint.moon)
+                val artist = song.artistId?.let { Collection(it, song.artist, "Artist", null, Collection.Kind.ARTIST) }
+                Text(song.artist, Modifier.clickable(artist != null, "Go to artist") { artist?.let { luna.open(Page.Details(it)) } }.padding(vertical = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = tint.quiet)
+            }
+            DownloadButton(song, tint)
+            LikeButton(song, tint)
+        }
+        if (ui.error != null) Text(errorText(song), Modifier.padding(top = 10.dp), color = Night.warning, style = MaterialTheme.typography.bodyMedium)
+        SeekBar(ui, tint, Modifier.padding(top = 8.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+            IconAction(Icons.Rounded.Shuffle, "Shuffle what's next", ui::shuffleUpcoming, tint = tint.quiet)
+            IconAction(Icons.Rounded.SkipPrevious, "Previous", ui::previous, Modifier.size(60.dp), tint.moon, 44.dp)
+            PlayPause(ui, 88.dp, tint.accent, tint.moon)
+            IconAction(Icons.Rounded.SkipNext, "Next", ui::next, Modifier.size(60.dp), tint.moon, 44.dp)
+            IconAction(
+                if (ui.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                when (ui.repeat) { Player.REPEAT_MODE_OFF -> "Repeat is off"; Player.REPEAT_MODE_ALL -> "Repeating the queue"; else -> "Repeating this song" },
+                ui::cycleRepeat, if (ui.repeat == Player.REPEAT_MODE_OFF) Modifier else Modifier.background(tint.raised, CircleShape),
+                if (ui.repeat == Player.REPEAT_MODE_OFF) tint.quiet else tint.moon,
+            )
+        }
+    }
+    UpNext(ui, tint, onQueue)
+}
+
+/** Dark enough for white icons to show on any cover. */
+private fun Modifier.glass() = clip(CircleShape).background(Color(0x80100820))
+
+/** The next song, and the way into the queue. */
+@Composable
+private fun UpNext(ui: PlayerUi, tint: Tint, onOpen: () -> Unit) {
+    val next = when (ui.repeat) {
+        Player.REPEAT_MODE_ONE -> ui.song
+        Player.REPEAT_MODE_ALL -> ui.queue.getOrNull(ui.index + 1) ?: ui.queue.firstOrNull()
+        else -> ui.queue.getOrNull(ui.index + 1)
+    }
+    Row(
+        Modifier.padding(start = 12.dp, end = 12.dp, top = 28.dp, bottom = 12.dp).widthIn(max = 560.dp).fillMaxWidth().height(68.dp).clip(CircleShape)
+            .background(tint.raised).clickable(onClickLabel = "Open queue", onClick = onOpen).padding(start = 8.dp, end = 22.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (next != null) Cover(next.artwork, 52.dp, shape = CircleShape)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(if (next == null) "Queue" else "Up next", style = MaterialTheme.typography.bodySmall, color = tint.quiet)
+            Text(next?.title ?: "This is the last song", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = tint.moon)
+        }
+        Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = tint.moon)
+    }
+}
+
 /** How far down, in pixels, the player must be pulled to close. */
 private const val CLOSE_AFTER = 300f
 
-/** The cover slides the way you skip, and swiping it skips. */
+/** The cover runs edge to edge and fades into the screen. It slides the way you skip, and swiping it skips. */
 @Composable
-private fun PlayerCover(ui: PlayerUi, modifier: Modifier) = BoxWithConstraints(modifier.fillMaxWidth(), Alignment.Center) {
-    val size = minOf(maxWidth, maxHeight)
+private fun PlayerCover(ui: PlayerUi, modifier: Modifier) = BoxWithConstraints(modifier.fillMaxWidth(), Alignment.TopCenter) {
+    val width = maxWidth
+    val height = minOf(maxHeight, width * 1.12f) // taller would cut too much off a square cover's sides
     var dragged by remember { mutableFloatStateOf(0f) }
-    val scale by animateFloatAsState(if (ui.playing || ui.loading) 1f else 0.92f, spring(stiffness = Spring.StiffnessLow), label = "cover")
     AnimatedContent(
         ui.index to ui.song,
         Modifier.draggable(
             rememberDraggableState { dragged += it }, Orientation.Horizontal,
             onDragStarted = { dragged = 0f },
             onDragStopped = { if (dragged < -120) ui.next() else if (dragged > 120) ui.player.seekToPreviousMediaItem() },
-        ).graphicsLayer { scaleX = scale; scaleY = scale },
+        ).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+            drawContent()
+            drawRect(Brush.verticalGradient(0.68f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+        },
         transitionSpec = {
             val direction = if (targetState.first >= initialState.first) 1 else -1
             (slideInHorizontally(tween(280)) { it * direction } + fadeIn(tween(200))) togetherWith (slideOutHorizontally(tween(280)) { -it * direction } + fadeOut(tween(200)))
         },
         contentKey = { it.second?.id }, label = "song",
-    ) { (_, song) -> Cover(song?.artwork, size, shape = RoundedCornerShape(24.dp)) }
+    ) { (_, song) -> Cover(song?.artwork, width, shape = RectangleShape, height = height) }
 }
 
+/** A circle while paused and a rounded square while playing, so the shape alone says which. */
 @Composable
-fun PlayPause(ui: PlayerUi, size: Dp, modifier: Modifier, tint: Color) = IconButton(ui::toggle, modifier) {
-    if (ui.loading) {
-        CircularProgressIndicator(Modifier.size(size * 0.8f), tint, 3.dp)
-    } else {
-        AnimatedContent(ui.playing, transitionSpec = { (scaleIn(tween(160), 0.6f) + fadeIn(tween(160))) togetherWith (scaleOut(tween(120), 0.6f) + fadeOut(tween(120))) }, label = "play") {
-            Icon(if (it) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (it) "Pause" else if (ui.error != null) "Try again" else "Play", Modifier.size(size), tint)
+fun PlayPause(ui: PlayerUi, size: Dp, fill: Color, ink: Color) {
+    val corner by animateDpAsState(if (ui.playing) size * 0.3f else size / 2, spring(stiffness = Spring.StiffnessMediumLow), label = "shape")
+    val label = if (ui.playing || ui.loading) "Pause" else if (ui.error != null) "Try again" else "Play"
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(corner)).background(fill).clickable(onClickLabel = label, role = Role.Button, onClick = ui::toggle).semantics { contentDescription = label },
+        Alignment.Center,
+    ) {
+        if (ui.loading) {
+            CircularProgressIndicator(Modifier.size(size * 0.45f), ink, 3.dp)
+        } else {
+            AnimatedContent(ui.playing, transitionSpec = { (scaleIn(tween(160), 0.6f) + fadeIn(tween(160))) togetherWith (scaleOut(tween(120), 0.6f) + fadeOut(tween(120))) }, label = "play") {
+                Icon(if (it) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(size * 0.55f), ink)
+            }
         }
     }
 }
 
 @Composable
-private fun LikeButton(song: Song) {
+private fun LikeButton(song: Song, tint: Tint) {
     val liked = Library.liked.collectAsStateWithLifecycle().value.any { it.id == song.id }
     val pop by animateFloatAsState(if (liked) 1.12f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "like")
     IconAction(
         if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (liked) "Remove from liked songs" else "Like",
-        { Library.setLiked(song, !liked) }, Modifier.graphicsLayer { scaleX = pop; scaleY = pop }, if (liked) Night.lilac else Night.moon, 28.dp,
+        { Library.setLiked(song, !liked) }, Modifier.graphicsLayer { scaleX = pop; scaleY = pop }, tint.moon, 28.dp,
     )
 }
 
@@ -152,9 +216,12 @@ private fun SleepButton() {
     val end by SleepTimer.endsAt.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    TextButton({ open = true }) {
-        Icon(Icons.Rounded.Bedtime, "Sleep timer", tint = if (end == null) Night.moon else Night.lilac)
-        end?.let { Text("Until " + DateFormat.getTimeFormat(context).format(it), Modifier.padding(start = 8.dp), Night.lilac) }
+    Row(
+        Modifier.glass().clickable(role = Role.Button) { open = true }.defaultMinSize(48.dp, 48.dp).padding(horizontal = 12.dp),
+        Arrangement.Center, Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Bedtime, "Sleep timer", tint = Color.White)
+        end?.let { Text("Until " + DateFormat.getTimeFormat(context).format(it), Modifier.padding(start = 8.dp), Color.White, style = MaterialTheme.typography.labelLarge) }
     }
     if (open) ModalBottomSheet({ open = false }, containerColor = Night.card) {
         Text("Stop the music in", Modifier.padding(start = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
@@ -168,25 +235,25 @@ private fun SleepButton() {
 }
 
 @Composable
-private fun DownloadButton(song: Song) {
+private fun DownloadButton(song: Song, tint: Tint) {
     val context = LocalContext.current
     val download = Downloads.songs.collectAsStateWithLifecycle().value[song.id]
     when (download?.state) {
-        null, SongDownload.State.FAILED -> IconAction(Icons.Rounded.Download, if (download == null) "Download" else "Download failed, try again", { Downloads.add(context, song) }, tint = if (download == null) Night.moon else Night.warning)
-        SongDownload.State.DONE -> IconAction(Icons.Rounded.DownloadDone, "Downloaded", {}, tint = Night.lilac)
-        else -> Box(Modifier.size(48.dp), Alignment.Center) { CircularProgressIndicator({ download.percent / 100f }, Modifier.size(24.dp), Night.lilac, 3.dp, Night.deepPurple) }
+        null, SongDownload.State.FAILED -> IconAction(Icons.Rounded.Download, if (download == null) "Download" else "Download failed, try again", { Downloads.add(context, song) }, tint = if (download == null) tint.moon else Night.warning)
+        SongDownload.State.DONE -> IconAction(Icons.Rounded.DownloadDone, "Downloaded", {}, tint = tint.moon)
+        else -> Box(Modifier.size(48.dp), Alignment.Center) { CircularProgressIndicator({ download.percent / 100f }, Modifier.size(24.dp), tint.moon, 3.dp, tint.raised) }
     }
 }
 
 /** Kept separate so the ticking position redraws only this part. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SeekBar(ui: PlayerUi, modifier: Modifier) {
+private fun SeekBar(ui: PlayerUi, tint: Tint, modifier: Modifier) {
     val position = rememberPosition(ui)
     var dragged by remember { mutableStateOf<Float?>(null) }
     val duration = ui.player.duration.takeIf { it > 0 } // unknown until the song loads
     val at = dragged?.let { (it * (duration ?: 0)).toLong() } ?: position
-    val colors = SliderDefaults.colors(thumbColor = Night.moon, activeTrackColor = Night.lilac, inactiveTrackColor = Night.moon.copy(alpha = 0.16f))
+    val colors = SliderDefaults.colors(thumbColor = tint.moon, activeTrackColor = tint.moon, inactiveTrackColor = tint.raised)
     Column(modifier) {
         val slider = remember { SliderState() }
         slider.value = dragged ?: if (duration == null) 0f else (position.toFloat() / duration).coerceIn(0f, 1f)
@@ -198,12 +265,12 @@ private fun SeekBar(ui: PlayerUi, modifier: Modifier) {
                 dragged?.let { ui.player.seekTo((it * (duration ?: 0)).toLong()) }
                 dragged = null
             },
-            thumb = { Box(Modifier.size(14.dp).background(Night.moon, CircleShape)) },
-            track = { SliderDefaults.Track(it, Modifier.height(4.dp), colors = colors, thumbTrackGapSize = 0.dp, drawStopIndicator = {}) },
+            thumb = { Box(Modifier.size(18.dp).background(tint.moon, CircleShape)) },
+            track = { SliderDefaults.Track(it, Modifier.height(6.dp), colors = colors, thumbTrackGapSize = 0.dp, drawStopIndicator = {}) },
         )
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-            Text(DateUtils.formatElapsedTime(at / 1000), style = MaterialTheme.typography.bodySmall, color = Night.quiet)
-            Text(duration?.let { DateUtils.formatElapsedTime(it / 1000) } ?: "", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
+            Text(DateUtils.formatElapsedTime(at / 1000), style = MaterialTheme.typography.bodySmall, color = tint.quiet)
+            Text(duration?.let { DateUtils.formatElapsedTime(it / 1000) } ?: "", style = MaterialTheme.typography.bodySmall, color = tint.quiet)
         }
     }
 }

@@ -1,0 +1,80 @@
+package app.luna.player
+
+import android.content.Context
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
+import androidx.compose.ui.platform.LocalContext
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.sin
+
+/** The colours of a screen that belongs to one cover. */
+@Immutable
+data class Tint(val sky: Color, val raised: Color, val accent: Color, val quiet: Color, val moon: Color)
+
+val nightTint = Tint(Night.sky, Night.raised, Night.purple, Night.quiet, Night.moon)
+
+private const val SLICES = 24
+
+/**
+ * Takes only the hue from a cover. How light and how strong each colour is stays fixed, so text is as readable on a
+ * white or neon cover as on a dark one. Covers without colour get Luna's own.
+ */
+internal fun tintOf(pixels: IntArray): Tint {
+    val weights = FloatArray(SLICES)
+    for (pixel in pixels) {
+        val lab = Color(pixel).convert(ColorSpaces.Oklab)
+        val strength = hypot(lab.green, lab.blue) // Oklab's a and b
+        val slice = ((atan2(lab.blue, lab.green) / (2 * PI) + 1) * SLICES).toInt() % SLICES
+        if (strength > 0.03f) weights[slice] += strength
+    }
+    // Averaging the hues instead would turn a red and blue cover purple, a colour it doesn't have.
+    val best = weights.indices.maxBy { weights[it] }
+    if (weights[best] <= pixels.size * 0.005f) return nightTint
+    val hue = (best + 0.5) / SLICES * 2 * PI
+    fun shade(light: Float, strength: Float) =
+        Color(light, (strength * cos(hue)).toFloat(), (strength * sin(hue)).toFloat(), 1f, ColorSpaces.Oklab).convert(ColorSpaces.Srgb)
+    return Tint(shade(0.2f, 0.065f), shade(0.31f, 0.095f), shade(0.48f, 0.18f), shade(0.8f, 0.06f), shade(0.97f, 0.012f))
+}
+
+private suspend fun coverTint(context: Context, url: String): Tint? {
+    // The small one loads fast. Offline there is only the size kept with downloads.
+    for (pixels in listOf(60, KEPT_COVER)) {
+        val request = ImageRequest.Builder(context).data(coverAt(url, pixels)).size(32).allowHardware(false).build()
+        val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image ?: continue
+        return withContext(Dispatchers.Default) {
+            val bitmap = image.toBitmap()
+            tintOf(IntArray(bitmap.width * bitmap.height).also { bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) })
+        }
+    }
+    return null
+}
+
+/** The colours for a cover, fading over when it changes. Skipping on cancels the last cover's work, so it can't arrive late and win. */
+@Composable
+fun rememberTint(url: String?): Tint {
+    val context = LocalContext.current
+    var tint by remember { mutableStateOf(nightTint) }
+    LaunchedEffect(url) { tint = url?.let { coverTint(context, it) } ?: nightTint }
+    @Composable
+    fun fade(to: Color) = animateColorAsState(to, tween(500), label = "tint").value
+    return Tint(fade(tint.sky), fade(tint.raised), fade(tint.accent), fade(tint.quiet), fade(tint.moon))
+}

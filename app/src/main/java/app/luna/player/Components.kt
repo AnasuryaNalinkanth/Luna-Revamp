@@ -58,7 +58,7 @@ private val sizeInAddress = Regex("=(w\\d+-h\\d+|s\\d+)")
 internal fun coverAt(url: String, pixels: Int) = url.replace(sizeInAddress, "=w$pixels-h$pixels")
 
 /** The size kept for downloaded songs, whatever size a screen asks for. */
-private const val KEPT_COVER = 544
+internal const val KEPT_COVER = 544
 
 /** Saves a downloaded song's cover too. shortcut: it sits in the image cache, which drops old covers when full, store it with the song if that shows. */
 fun keepCover(context: Context, song: Song) {
@@ -68,9 +68,9 @@ fun keepCover(context: Context, song: Song) {
 
 /** Every cover in Luna: loaded at the size it is shown, with a moon while there is none. */
 @Composable
-fun Cover(url: String?, size: Dp, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(8.dp)) {
-    val pixels = with(LocalDensity.current) { size.roundToPx() }
-    Box(modifier.size(size).clip(shape).background(Night.raised), Alignment.Center) {
+fun Cover(url: String?, size: Dp, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(10.dp), height: Dp = size) {
+    val pixels = with(LocalDensity.current) { maxOf(size, height).roundToPx() }
+    Box(modifier.size(size, height).clip(shape).background(Night.raised), Alignment.Center) {
         Icon(Icons.Rounded.Bedtime, null, Modifier.size(size / 3), Night.deepPurple)
         if (url != null) {
             var unreachable by remember(url) { mutableStateOf(false) }
@@ -96,9 +96,18 @@ fun Avatar(size: Dp) {
 fun IconAction(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = Night.quiet, size: Dp = 24.dp) =
     IconButton(onClick, modifier) { Icon(icon, label, Modifier.size(size), tint) }
 
+/** One of a few things to show, as a pill. */
+@Composable
+fun Choice(name: String, chosen: Boolean, onClick: () -> Unit) = FilterChip(
+    chosen, onClick, { Text(name, style = MaterialTheme.typography.labelLarge) }, Modifier.height(44.dp), shape = CircleShape, border = null,
+    colors = FilterChipDefaults.filterChipColors(
+        containerColor = Night.raised, labelColor = Night.moon, selectedContainerColor = Night.moon, selectedLabelColor = Night.sky,
+    ),
+)
+
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) =
-    Text(text, modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 12.dp), style = MaterialTheme.typography.titleLarge)
+    Text(text, modifier.padding(start = 20.dp, end = 20.dp, top = 32.dp, bottom = 14.dp), style = MaterialTheme.typography.titleLarge)
 
 /** One song in any list. Tapping plays it, holding it or tapping the dots opens its menu, and pulling it right queues it. */
 @Composable
@@ -113,7 +122,7 @@ fun SongRow(song: Song, onClick: () -> Unit, modifier: Modifier = Modifier, menu
             .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cover(song.artwork, 52.dp)
+        Cover(song.artwork, 54.dp)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(
                 song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
@@ -167,13 +176,13 @@ private fun DownloadMark(download: SongDownload?) {
 
 /** A sideways row of covers. */
 @Composable
-fun ShelfRow(shelf: Shelf) {
+fun ShelfRow(shelf: Shelf, width: Dp = 148.dp) {
     val luna = LocalLuna.current
     if (shelf.items.isEmpty()) return
     SectionTitle(shelf.title)
     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         items(shelf.items) { item ->
-            MusicCard(item, 148.dp) {
+            MusicCard(item, width) {
                 when (item) {
                     is Song -> luna.player?.play(listOf(item))
                     is Collection -> luna.open(Page.Details(item))
@@ -186,16 +195,18 @@ fun ShelfRow(shelf: Shelf) {
 @Composable
 fun MusicCard(item: MusicItem, width: Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val luna = LocalLuna.current
+    val large = width > 200.dp
+    val corner = if (large) 22.dp else 14.dp
     val round = item is Collection && item.kind == Collection.Kind.ARTIST
     Column(
-        modifier.width(width).clip(RoundedCornerShape(12.dp))
+        modifier.width(width).clip(RoundedCornerShape(corner, corner, 4.dp, 4.dp)) // rounder at the bottom would cut into the text
             .combinedClickable(onLongClick = { if (item is Song) luna.showMenu(SongMenu(item)) }, onClick = onClick),
         horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start,
     ) {
-        Cover(item.artwork, width, shape = if (round) CircleShape else RoundedCornerShape(12.dp))
+        Cover(item.artwork, width, shape = if (round) CircleShape else RoundedCornerShape(corner))
         Text(
             item.title, Modifier.padding(top = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.labelLarge,
+            style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge,
         )
         Text(
             item.subtitle, Modifier.padding(top = 2.dp, bottom = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,

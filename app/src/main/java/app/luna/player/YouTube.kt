@@ -13,8 +13,20 @@ import com.metrolist.innertubex.extraction.ExtractedStream
 import com.metrolist.innertubex.extraction.InnerTubeExtractor
 import com.metrolist.innertubex.extraction.StreamResolveException
 import com.metrolist.innertubex.extraction.YtConfigParserImpl
+import com.metrolist.innertubex.pages.AlbumItem
+import com.metrolist.innertubex.pages.ArtistItem
+import com.metrolist.innertubex.pages.PageContinuation
+import com.metrolist.innertubex.pages.PlaylistItem
 import com.metrolist.innertubex.pages.SearchFilter
+import com.metrolist.innertubex.pages.Section
 import com.metrolist.innertubex.pages.SongItem
+import com.metrolist.innertubex.pages.YTItem
+import com.metrolist.innertubex.pages.albumPage
+import com.metrolist.innertubex.pages.artistPage
+import com.metrolist.innertubex.pages.home
+import com.metrolist.innertubex.pages.moreItems
+import com.metrolist.innertubex.pages.moreSections
+import com.metrolist.innertubex.pages.playlistPage
 import com.metrolist.innertubex.pages.searchPage
 import com.metrolist.innertubex.pages.watchQueue
 import io.ktor.client.HttpClient
@@ -33,10 +45,20 @@ object YouTube {
     private val http = HttpClient(OkHttp)
     // Messages only: event details can hold signed links.
     private val logger = InnerTubeLogger { if (it.level >= InnerTubeLogLevel.WARN) Log.w("LunaYouTube", "${it.tag}: ${it.message}") }
+
+    /** One anonymous visitor in YouTube's eyes, used only for streaming. */
+    private class Session {
+        private val tube = InnerTube(http, logger = logger)
+        private val cipher = YouTubeCipherService(http, logger = logger)
+        val extractor =
+            InnerTubeExtractor(YtConfigParserImpl(http, tube, logger = logger, cipherService = cipher), cipher, tube, logger = logger)
+    }
+
+    @Volatile private var session = Session()
+    private var renewedAt: Long? = null
+
+    /** For search and pages. Separate, because browsing can change the visitor, which breaks a song lookup that is under way. */
     private val tube = InnerTube(http, logger = logger)
-    private val cipher = YouTubeCipherService(http, logger = logger)
-    private val extractor =
-        InnerTubeExtractor(YtConfigParserImpl(http, tube, logger = logger, cipherService = cipher), cipher, tube, logger = logger)
     private val hints = ContentHints().withStreamCapabilities(allowHls = false, allowSabr = false)
 
     private val streams = ConcurrentHashMap<String, ExtractedStream>()
@@ -49,15 +71,71 @@ object YouTube {
     suspend fun similarSongs(videoId: String): List<Song> =
         tube.watchQueue(videoId = videoId, playlistId = "RDAMVM$videoId").items.items.map { it.toSong() }
 
-    suspend fun prewarm() = extractor.prewarm()
+    suspend fun search(query: String, kind: Collection.Kind): List<Collection> {
+        val filter = when (kind) {
+            Collection.Kind.ALBUM -> SearchFilter.ALBUMS
+            Collection.Kind.ARTIST -> SearchFilter.ARTISTS
+            Collection.Kind.PLAYLIST -> SearchFilter.COMMUNITY_PLAYLISTS
+        }
+        return tube.searchPage(query, filter).items.mapNotNull { it.toMusicItem() as? Collection }
+    }
+
+    /** YouTube sends Home a few shelves at a time. Three rounds fill a good scroll. */
+    suspend fun home(): List<Shelf> {
+        var page = tube.home(null) ?: throw NoAnswer()
+        val sections = page.sections.toMutableList()
+        repeat(2) {
+            page = tube.moreSections(page.continuation ?: return@repeat, false) ?: return@repeat
+            sections += page.sections
+        }
+        return sections.toShelves()
+    }
+
+    suspend fun details(kind: Collection.Kind, id: String): Details = when (kind) {
+        Collection.Kind.ALBUM -> (tube.albumPage(id) ?: throw NoAnswer()).run {
+            val songs = songs + rest(songsContinuation).filterIsInstance<SongItem>()
+            val cover = album.thumbnail
+            Details(
+                album.toMusicItem() as Collection,
+                songs.map { it.toSong().run { copy(artwork = artwork ?: cover, albumId = albumId ?: id) } },
+                sections.toShelves(),
+            )
+        }
+        Collection.Kind.ARTIST -> (tube.artistPage(id) ?: throw NoAnswer()).run {
+            val (songs, others) = sections.partition { section -> section.items.all { it is SongItem } }
+            Details(
+                artist.toMusicItem() as Collection,
+                songs.flatMap { it.items }.map { (it as SongItem).toSong() }.distinctBy { it.id },
+                others.toShelves(),
+            )
+        }
+        Collection.Kind.PLAYLIST -> (tube.playlistPage(id, false) ?: throw NoAnswer()).run {
+            Details(
+                playlist.toMusicItem() as Collection,
+                (items.items + rest(items.continuation)).filterIsInstance<SongItem>().map { it.toSong() }.distinctBy { it.id },
+                sections.toShelves(),
+            )
+        }
+    }
+
+    // shortcut: at most about 2,000 songs of a playlist, load while scrolling if longer ones matter
+    private suspend fun rest(first: PageContinuation?): List<YTItem> = buildList {
+        var next = first
+        repeat(20) {
+            val page = tube.moreItems(next ?: return@buildList, false)
+            addAll(page.items)
+            next = page.continuation
+        }
+    }
+
+    suspend fun prewarm() = session.extractor.prewarm()
 
     /** An audio-only stream, reused until its link is about to expire. */
     suspend fun stream(videoId: String): ExtractedStream {
         streams[videoId]?.takeIf { s -> s.expiresAt?.let { it - Clock.System.now() > 5.minutes } ?: false }?.let { return it }
         val started = System.nanoTime()
         val stream = try {
-            extractor.extract(videoId, hints, excludedClients = rejected[videoId].orEmpty())
-                ?: throw IOException("YouTube returned no playable stream")
+            extract(videoId)
         } catch (e: Exception) {
             rejected.remove(videoId) // start fresh next time, or a song could stay blocked until Luna restarts
             throw e
@@ -67,11 +145,51 @@ object YouTube {
         return stream
     }
 
+    private suspend fun extract(videoId: String): ExtractedStream {
+        val used = session
+        return try {
+            used.extractor.extract(videoId, hints, excludedClients = rejected[videoId].orEmpty())
+        } catch (e: StreamResolveException) {
+            val refused = e.diagnostics?.attempts.orEmpty().filter { it.outcome.startsWith("request:InnerTubeHttpException") }
+            refused.forEach { Log.w("LunaYouTube", "refused ${it.clientName}") }
+            if (refused.isEmpty()) throw e
+            // Now and then YouTube refuses one visitor for every song. Starting over as a new one clears it.
+            renew(used)?.extractor?.extract(videoId, hints) ?: throw e
+        } ?: throw IOException("YouTube returned no playable stream")
+    }
+
+    /** A fresh session in place of [old], at most one a minute, or null if that was already tried. */
+    @Synchronized
+    private fun renew(old: Session): Session? {
+        if (session !== old) return session // another song got here first
+        val now = System.nanoTime()
+        if (renewedAt?.let { now - it < 60_000_000_000 } == true) return null
+        renewedAt = now
+        return Session().also { session = it }
+    }
+
     /** YouTube refused this link, so the next [stream] call tries a different client. */
     fun reject(videoId: String) {
         val failed = streams.remove(videoId) ?: return
         rejected.merge(videoId, setOf(failed.profileId), Set<String>::plus)
     }
+}
+
+private class NoAnswer : IOException("YouTube returned nothing for this page")
+
+data class Shelf(val title: String, val items: List<MusicItem>)
+
+data class Details(val item: Collection, val songs: List<Song>, val shelves: List<Shelf>)
+
+private fun List<Section>.toShelves() =
+    map { Shelf(it.title.orEmpty(), it.items.mapNotNull(YTItem::toMusicItem)) }.filter { it.items.isNotEmpty() }
+
+private fun YTItem.toMusicItem(): MusicItem? = when (this) {
+    is SongItem -> toSong()
+    is AlbumItem -> Collection(id, title, (artists.map { it.name } + listOfNotNull(year?.toString())).joinToString(" · "), thumbnail, Collection.Kind.ALBUM)
+    is ArtistItem -> Collection(id, title, subtitle ?: "Artist", thumbnail, Collection.Kind.ARTIST)
+    is PlaylistItem -> Collection(id, title, author?.name ?: subtitle.orEmpty(), thumbnail, Collection.Kind.PLAYLIST)
+    else -> null
 }
 
 /**

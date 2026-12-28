@@ -30,6 +30,7 @@ class LunaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         BrokenSongs.init(this)
+        Library.init(this)
         Downloads.init(this)
     }
 }

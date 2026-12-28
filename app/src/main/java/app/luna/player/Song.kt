@@ -1,6 +1,7 @@
 package app.luna.player
 
 import android.net.Uri
+import androidx.core.os.bundleOf
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import com.metrolist.innertubex.pages.SongItem
@@ -9,12 +10,42 @@ import kotlinx.serialization.json.Json
 
 /** What Luna remembers about a song in the queue and in downloads. */
 @Serializable
-data class Song(val id: String, val title: String, val artist: String, val artwork: String? = null)
+data class Song(
+    override val id: String,
+    override val title: String,
+    val artist: String,
+    override val artwork: String? = null,
+    val artistId: String? = null,
+    val albumId: String? = null,
+) : MusicItem {
+    override val subtitle get() = artist
+}
+
+/** Anything with a cover that can be shown in a shelf or a list. */
+sealed interface MusicItem {
+    val id: String
+    val title: String
+    val subtitle: String
+    val artwork: String?
+}
+
+/** An album, artist or playlist on YouTube Music. */
+@Serializable
+data class Collection(
+    override val id: String,
+    override val title: String,
+    override val subtitle: String,
+    override val artwork: String?,
+    val kind: Kind,
+) : MusicItem {
+    enum class Kind { ALBUM, ARTIST, PLAYLIST }
+}
 
 /** Fields added in later versions must not make older saved data unreadable, or the other way round. */
 val lunaJson = Json { ignoreUnknownKeys = true }
 
-fun SongItem.toSong() = Song(id, title, artists.joinToString { it.name }, thumbnail)
+fun SongItem.toSong() =
+    Song(id, title, artists.joinToString { it.name }, thumbnail, artists.firstNotNullOfOrNull { it.id }, album?.id)
 
 /**
  * `luna:<songId>`, or `luna:<songId>/<videoId>` when the song has been fixed. The replacement is part of the address,
@@ -31,7 +62,8 @@ fun Song.toMediaItem(): MediaItem = MediaItem.Builder()
     .setMediaId(id)
     .setUri(songUri(id))
     .setMediaMetadata(
-        MediaMetadata.Builder().setTitle(title).setArtist(artist).setArtworkUri(artwork?.let(Uri::parse)).build(),
+        MediaMetadata.Builder().setTitle(title).setArtist(artist).setArtworkUri(artwork?.let(Uri::parse))
+            .setExtras(bundleOf("artistId" to artistId, "albumId" to albumId)).build(),
     ).build()
 
 fun MediaItem.toSong() = Song(
@@ -39,4 +71,6 @@ fun MediaItem.toSong() = Song(
     mediaMetadata.title?.toString().orEmpty(),
     mediaMetadata.artist?.toString().orEmpty(),
     mediaMetadata.artworkUri?.toString(),
+    mediaMetadata.extras?.getString("artistId"),
+    mediaMetadata.extras?.getString("albumId"),
 )

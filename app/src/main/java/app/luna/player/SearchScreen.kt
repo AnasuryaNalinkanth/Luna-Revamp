@@ -1,0 +1,98 @@
+package app.luna.player
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+private val kinds = listOf(null to "Songs", Collection.Kind.ALBUM to "Albums", Collection.Kind.ARTIST to "Artists", Collection.Kind.PLAYLIST to "Playlists")
+
+@Composable
+fun SearchScreen() {
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var text by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var kind by rememberSaveable { mutableStateOf<Collection.Kind?>(null) }
+    // Focusable so focus lands here, not back in the search box, once a search is done.
+    Column(Modifier.fillMaxSize().statusBarsPadding().focusable()) {
+        Text("Search", Modifier.padding(start = 20.dp, top = 20.dp, bottom = 14.dp), style = MaterialTheme.typography.headlineLarge)
+        TextField(
+            text, { text = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            placeholder = { Text("Songs, albums, artists") }, singleLine = true, shape = CircleShape,
+            leadingIcon = { Icon(Icons.Rounded.Search, null) },
+            trailingIcon = { if (text.isNotEmpty()) IconAction(Icons.Rounded.Close, "Clear", { text = ""; query = "" }) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); focus.clearFocus(); query = text.trim() }),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Night.raised, unfocusedContainerColor = Night.raised, cursorColor = Night.lilac,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+            ),
+        )
+        if (query.isEmpty()) return@Column Message(Icons.Rounded.Search, "Find something to play", "Search for a song, album, artist or playlist.")
+        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(kinds) { (value, name) -> FilterChip(kind == value, { kind = value }, { Text(name) }, shape = CircleShape) }
+        }
+        val chosen = kind
+        val found = rememberLoaded("search $chosen $query") { if (chosen == null) YouTube.searchSongs(query) else YouTube.search(query, chosen) }
+        when (found) {
+            is Loaded.Loading -> SongRowsPlaceholder(8)
+            is Loaded.Failed -> LoadFailed(found)
+            is Loaded.Done -> if (found.value.isEmpty()) {
+                Message(Icons.Rounded.SearchOff, "Nothing found", "Check the spelling, or try another word.")
+            } else {
+                Results(found.value)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Results(found: List<MusicItem>) {
+    val luna = LocalLuna.current
+    LazyColumn {
+        items(found) { item ->
+            when (item) {
+                // Playing one result starts a queue of similar songs, not the other search results.
+                is Song -> SongRow(item, { luna.player?.play(listOf(item)) })
+                is Collection -> CollectionRow(item)
+            }
+        }
+    }
+}
+
+@Composable
+fun CollectionRow(item: Collection) {
+    val luna = LocalLuna.current
+    Row(
+        Modifier.fillMaxWidth().clickable { luna.open(Page.Details(item)) }.padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Cover(item.artwork, 60.dp, shape = if (item.kind == Collection.Kind.ARTIST) CircleShape else RoundedCornerShape(8.dp))
+        Column(Modifier.padding(start = 14.dp)) {
+            Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+            Text(item.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Night.quiet)
+        }
+    }
+}

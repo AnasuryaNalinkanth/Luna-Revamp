@@ -1,0 +1,258 @@
+package app.luna.player
+
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import kotlinx.coroutines.CancellationException
+
+private val sizeInAddress = Regex("=(w\\d+-h\\d+|s\\d+)")
+
+/** YouTube Music serves covers at the size asked for in the address. */
+internal fun coverAt(url: String, pixels: Int) = url.replace(sizeInAddress, "=w$pixels-h$pixels")
+
+/** Every cover in Luna: loaded at the size it is shown, with a moon while there is none. */
+@Composable
+fun Cover(url: String?, size: Dp, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(8.dp)) {
+    val pixels = with(LocalDensity.current) { size.roundToPx() }
+    Box(modifier.size(size).clip(shape).background(Night.raised), Alignment.Center) {
+        Icon(Icons.Rounded.Bedtime, null, Modifier.size(size / 3), Night.deepPurple)
+        if (url != null) {
+            AsyncImage(
+                ImageRequest.Builder(LocalContext.current).data(coverAt(url, pixels)).crossfade(200).build(),
+                null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop,
+            )
+        }
+    }
+}
+
+@Composable
+fun IconAction(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = Night.quiet, size: Dp = 24.dp) =
+    IconButton(onClick, modifier) { Icon(icon, label, Modifier.size(size), tint) }
+
+@Composable
+fun SectionTitle(text: String, modifier: Modifier = Modifier) =
+    Text(text, modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 12.dp), style = MaterialTheme.typography.titleLarge)
+
+/** One song in any list. Tapping plays it, holding it or tapping the dots opens its menu. */
+@Composable
+fun SongRow(song: Song, onClick: () -> Unit, modifier: Modifier = Modifier, menu: SongMenu = SongMenu(song), current: Boolean? = null) {
+    val luna = LocalLuna.current
+    val downloads by Downloads.songs.collectAsStateWithLifecycle()
+    val failed by BrokenSongs.failed.collectAsStateWithLifecycle()
+    val download = downloads[song.id]
+    val playing = current ?: (luna.player?.song?.id == song.id)
+    Row(
+        modifier.fillMaxWidth().combinedClickable(onLongClick = { luna.showMenu(menu) }, onClick = onClick)
+            .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Cover(song.artwork, 52.dp)
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(
+                song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
+                color = if (playing) Night.lilac else Night.moon,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val problem = failed[song.id]
+                if (problem == null) DownloadMark(download)
+                Text(
+                    if (problem != null) "Didn't play: $problem" else song.artist,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                    color = if (problem != null) Night.warning else Night.quiet,
+                )
+            }
+        }
+        IconAction(Icons.Rounded.MoreVert, "Options for ${song.title}", { luna.showMenu(menu) })
+    }
+}
+
+@Composable
+private fun DownloadMark(download: SongDownload?) {
+    val mark = Modifier.padding(end = 6.dp).size(14.dp)
+    when (download?.state) {
+        null -> {}
+        SongDownload.State.DONE -> Icon(Icons.Rounded.DownloadDone, "Downloaded", mark, Night.lilac)
+        SongDownload.State.FAILED -> Icon(Icons.Rounded.ErrorOutline, "Download failed", mark, Night.warning)
+        else -> CircularProgressIndicator({ download.percent / 100f }, mark, Night.lilac, 2.dp, Night.deepPurple)
+    }
+}
+
+/** A sideways row of covers. */
+@Composable
+fun ShelfRow(shelf: Shelf) {
+    val luna = LocalLuna.current
+    SectionTitle(shelf.title)
+    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        items(shelf.items) { item ->
+            MusicCard(item, 148.dp) {
+                when (item) {
+                    is Song -> luna.player?.play(listOf(item))
+                    is Collection -> luna.open(Page.Details(item))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MusicCard(item: MusicItem, width: Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val luna = LocalLuna.current
+    val round = item is Collection && item.kind == Collection.Kind.ARTIST
+    Column(
+        modifier.width(width).clip(RoundedCornerShape(12.dp))
+            .combinedClickable(onLongClick = { if (item is Song) luna.showMenu(SongMenu(item)) }, onClick = onClick),
+        horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start,
+    ) {
+        Cover(item.artwork, width, shape = if (round) CircleShape else RoundedCornerShape(12.dp))
+        Text(
+            item.title, Modifier.padding(top = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelLarge,
+        )
+        Text(
+            item.subtitle, Modifier.padding(top = 2.dp, bottom = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodySmall, color = Night.quiet,
+        )
+    }
+}
+
+fun LazyListScope.songs(songs: List<Song>, menu: (Song) -> SongMenu = { SongMenu(it) }) =
+    itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
+        val luna = LocalLuna.current
+        SongRow(song, { luna.player?.play(songs, index) }, Modifier.animateItem(), menu(song))
+    }
+
+/** The big round Play with Shuffle beside it. */
+@Composable
+fun PlayButtons(songs: List<Song>, modifier: Modifier = Modifier) {
+    val luna = LocalLuna.current
+    Row(modifier, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        FilledIconButton({ luna.player?.play(songs) }, Modifier.size(56.dp), songs.isNotEmpty()) {
+            Icon(Icons.Rounded.PlayArrow, "Play all", Modifier.size(32.dp))
+        }
+        FilledTonalIconButton({ luna.player?.play(songs.shuffled()) }, Modifier.size(48.dp), songs.isNotEmpty()) {
+            Icon(Icons.Rounded.Shuffle, "Shuffle all")
+        }
+    }
+}
+
+@Composable
+fun Message(icon: ImageVector, title: String, text: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) = Column(
+    modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 48.dp),
+    Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally,
+) {
+    Icon(icon, null, Modifier.size(44.dp), Night.purple)
+    Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = Night.quiet, textAlign = TextAlign.Center)
+    if (action != null) Button(onAction, Modifier.padding(top = 6.dp)) { Text(action) }
+}
+
+sealed interface Loaded<out T> {
+    data object Loading : Loaded<Nothing>
+    data class Done<T>(val value: T) : Loaded<T>
+    data class Failed(val offline: Boolean, val retry: () -> Unit) : Loaded<Nothing>
+}
+
+/** Loads something from YouTube once per [key], and keeps it until Luna closes so that going back is instant. */
+@Composable
+fun <T : Any> rememberLoaded(key: Any, load: suspend () -> T): Loaded<T> {
+    var attempt by remember(key) { mutableIntStateOf(0) }
+    @Suppress("UNCHECKED_CAST")
+    val state = remember(key, attempt) { mutableStateOf(pages[key]?.let { Loaded.Done(it as T) } ?: Loaded.Loading) }
+    LaunchedEffect(key, attempt) {
+        if (state.value is Loaded.Done) return@LaunchedEffect
+        state.value = try {
+            Loaded.Done(load().also { pages[key] = it })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Loaded.Failed(isConnectionFailure(e)) { attempt++ }
+        }
+    }
+    return state.value
+}
+
+private val pages = mutableMapOf<Any, Any>() // main thread only
+
+@Composable
+fun LoadFailed(failure: Loaded.Failed, modifier: Modifier = Modifier) = Message(
+    if (failure.offline) Icons.Rounded.CloudOff else Icons.Rounded.ErrorOutline,
+    if (failure.offline) "You're offline" else "That didn't load",
+    if (failure.offline) "Your downloads still play from the Library." else "YouTube Music didn't answer as expected.",
+    modifier, "Try again", failure.retry,
+)
+
+/** Purple light passing over a placeholder. Only redraws, never lays out again. */
+@Composable
+fun Modifier.shimmer(shape: Shape = RoundedCornerShape(8.dp)): Modifier {
+    val glow = rememberInfiniteTransition().animateFloat(0.25f, 0.6f, infiniteRepeatable(tween(1100), RepeatMode.Reverse))
+    return clip(shape).drawBehind { drawRect(Night.deepPurple, alpha = glow.value) }
+}
+
+@Composable
+fun SongRowsPlaceholder(count: Int = 6) = Column {
+    repeat(count) {
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(52.dp).shimmer())
+            Column(Modifier.padding(start = 14.dp), Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(170.dp, 14.dp).shimmer())
+                Box(Modifier.size(110.dp, 12.dp).shimmer())
+            }
+        }
+    }
+}
+
+@Composable
+fun ShelvesPlaceholder() = Column {
+    repeat(2) {
+        Box(Modifier.padding(start = 20.dp, top = 30.dp, bottom = 14.dp).size(150.dp, 20.dp).shimmer())
+        Row(Modifier.padding(start = 20.dp), Arrangement.spacedBy(14.dp)) {
+            repeat(2) { Box(Modifier.size(148.dp).shimmer(RoundedCornerShape(12.dp))) }
+        }
+    }
+}
+
+@Composable
+fun NameDialog(title: String, name: String, action: String, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+    var text by remember { mutableStateOf(name) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton({ onDone(text.trim()); onDismiss() }, enabled = text.isNotBlank()) { Text(action) } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        title = { Text(title) },
+        text = { OutlinedTextField(text, { text = it }, label = { Text("Name") }, singleLine = true) },
+    )
+}

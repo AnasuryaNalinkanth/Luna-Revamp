@@ -47,6 +47,7 @@ class PlaybackService : MediaSessionService() {
     /** The song was just chosen by the listener and has not made a sound yet. */
     private var justChosen = false
     private var failuresInARow = 0
+    private var lastPlayed: String? = null
 
     /** A song stopped by a lost connection carries on by itself until then. Later, sudden music would be a surprise. */
     private var resumeUntil = 0L
@@ -96,7 +97,10 @@ class PlaybackService : MediaSessionService() {
                 if (!isPlaying) return
                 justChosen = false
                 failuresInARow = 0
-                player.currentMediaItem?.let { BrokenSongs.markPlayed(it.mediaId) }
+                val song = player.currentMediaItem?.toSong() ?: return
+                BrokenSongs.markPlayed(song.id)
+                if (song.id != lastPlayed) Library.played(song)
+                lastPlayed = song.id
             }
 
             override fun onPlayerError(error: PlaybackException) {

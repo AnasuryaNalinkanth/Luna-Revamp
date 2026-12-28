@@ -1,0 +1,184 @@
+package app.luna.player
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+private fun count(songs: Int) = if (songs == 1) "1 song" else "$songs songs"
+
+@Composable
+fun LibraryScreen() {
+    val luna = LocalLuna.current
+    val liked by Library.liked.collectAsStateWithLifecycle()
+    val playlists by Library.playlists.collectAsStateWithLifecycle()
+    val saved by Library.saved.collectAsStateWithLifecycle()
+    val downloads by Downloads.songs.collectAsStateWithLifecycle()
+    var naming by remember { mutableStateOf(false) }
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item { Text("Library", Modifier.padding(start = 20.dp, top = 20.dp, bottom = 16.dp), style = MaterialTheme.typography.headlineLarge) }
+        item {
+            Row(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp)) {
+                BigTile(Icons.Rounded.Favorite, "Liked", count(liked.size), Modifier.weight(1f)) { luna.open(Page.Liked) }
+                BigTile(Icons.Rounded.Download, "Downloads", count(downloads.size), Modifier.weight(1f)) { luna.open(Page.Downloaded) }
+            }
+        }
+        item {
+            Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.Bottom) {
+                SectionTitle("Playlists", Modifier.weight(1f))
+                IconAction(Icons.Rounded.Add, "New playlist", { naming = true }, tint = Night.lilac)
+            }
+        }
+        if (playlists.isEmpty()) item { Text("Tap + to make your first one.", Modifier.padding(horizontal = 20.dp), color = Night.quiet) }
+        items(playlists, key = { it.id }) { playlist ->
+            Row(
+                Modifier.animateItem().fillMaxWidth().clickable { luna.open(Page.MyPlaylist(playlist.id)) }.padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Cover(playlist.songs.firstOrNull()?.artwork, 60.dp)
+                Column(Modifier.padding(start = 14.dp)) {
+                    Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                    Text(count(playlist.songs.size), style = MaterialTheme.typography.bodySmall, color = Night.quiet)
+                }
+            }
+        }
+        if (saved.isNotEmpty()) item { SectionTitle("Saved") }
+        items(saved, key = { it.id }) { CollectionRow(it) }
+    }
+    if (naming) NameDialog("New playlist", "", "Create", { naming = false }) { Library.createPlaylist(it) }
+}
+
+@Composable
+private fun BigTile(icon: ImageVector, title: String, text: String, modifier: Modifier, onClick: () -> Unit) =
+    Column(modifier.clip(RoundedCornerShape(20.dp)).background(Night.deepPurple).clickable(onClick = onClick).padding(18.dp)) {
+        Icon(icon, null, Modifier.size(28.dp), Night.lilac)
+        Text(title, Modifier.padding(top = 22.dp), style = MaterialTheme.typography.titleLarge)
+        Text(text, style = MaterialTheme.typography.bodySmall, color = Night.moon.copy(alpha = 0.7f))
+    }
+
+@Composable
+fun LikedScreen() {
+    val songs by Library.liked.collectAsStateWithLifecycle()
+    SongsPage("Liked", count(songs.size), songs) {
+        if (songs.isEmpty()) item { Message(Icons.Rounded.FavoriteBorder, "No liked songs yet", "Tap the heart on a song and it shows up here.") }
+        songs(songs)
+    }
+}
+
+@Composable
+fun DownloadsScreen() {
+    val luna = LocalLuna.current
+    val all = Downloads.songs.collectAsStateWithLifecycle().value.values.toList()
+    val done = all.filter { it.state == SongDownload.State.DONE }.map { it.song }
+    SongsPage("Downloads", count(all.size), done) {
+        if (all.isEmpty()) item { Message(Icons.Rounded.Download, "No downloads yet", "Downloaded songs play without internet.") }
+        items(all, key = { it.song.id }) { download ->
+            SongRow(download.song, { done.indexOf(download.song).takeIf { it >= 0 }?.let { luna.player?.play(done, it) } }, Modifier.animateItem())
+        }
+    }
+}
+
+@Composable
+fun PlaylistScreen(id: Long) {
+    val luna = LocalLuna.current
+    val playlist = Library.playlists.collectAsStateWithLifecycle().value.find { it.id == id } ?: return
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    SongsPage(playlist.name, count(playlist.songs.size), playlist.songs, actions = {
+        IconAction(Icons.Rounded.Edit, "Rename playlist", { renaming = true })
+        IconAction(Icons.Rounded.DeleteOutline, "Delete playlist", { deleting = true })
+    }) {
+        if (playlist.songs.isEmpty()) item { Message(Icons.AutoMirrored.Rounded.QueueMusic, "Nothing here yet", "Open a song's menu and choose Add to playlist.") }
+        songs(playlist.songs) { SongMenu(it, playlistId = id) }
+    }
+    if (renaming) NameDialog("Rename playlist", playlist.name, "Save", { renaming = false }) { Library.renamePlaylist(id, it) }
+    if (deleting) AlertDialog(
+        onDismissRequest = { deleting = false },
+        confirmButton = { TextButton({ luna.back(); Library.deletePlaylist(id) }) { Text("Delete") } },
+        dismissButton = { TextButton({ deleting = false }) { Text("Cancel") } },
+        title = { Text("Delete ${playlist.name}?") }, text = { Text("The songs stay in your likes and downloads.") },
+    )
+}
+
+@Composable
+private fun SongsPage(title: String, about: String, playable: List<Song>, actions: @Composable RowScope.() -> Unit = {}, content: LazyListScope.() -> Unit) = Column {
+    BackBar(actions)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.headlineLarge)
+                    Text(about, color = Night.quiet)
+                }
+                PlayButtons(playable)
+            }
+        }
+        content()
+    }
+}
+
+@Composable
+fun BackBar(actions: @Composable RowScope.() -> Unit = {}) {
+    val luna = LocalLuna.current
+    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconAction(Icons.AutoMirrored.Rounded.ArrowBack, "Back", luna.back, tint = Night.moon)
+        Spacer(Modifier.weight(1f))
+        actions()
+    }
+}
+
+/** An album, artist or playlist from YouTube Music. */
+@Composable
+fun DetailsScreen(item: Collection) {
+    val saved = Library.saved.collectAsStateWithLifecycle().value.any { it.id == item.id }
+    val details = rememberLoaded(item.kind to item.id) { YouTube.details(item.kind, item.id) }
+    val loaded = (details as? Loaded.Done)?.value
+    val shown = loaded?.item ?: item
+    Box {
+        NightSky(Modifier.height(360.dp))
+        Column {
+            BackBar {
+                if (loaded != null) IconAction(
+                    if (saved) Icons.Rounded.BookmarkAdded else Icons.Rounded.BookmarkAdd, if (saved) "Remove from library" else "Save to library",
+                    { Library.setSaved(shown.copy(id = item.id), !saved) }, tint = if (saved) Night.lilac else Night.moon,
+                )
+            }
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                item {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Cover(shown.artwork ?: item.artwork, 200.dp, shape = if (item.kind == Collection.Kind.ARTIST) CircleShape else RoundedCornerShape(20.dp))
+                        Text(shown.title, Modifier.padding(top = 18.dp), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                        Text(shown.subtitle, Modifier.padding(top = 4.dp, bottom = 16.dp), color = Night.quiet, textAlign = TextAlign.Center)
+                        PlayButtons(loaded?.songs.orEmpty(), Modifier.padding(bottom = 12.dp))
+                    }
+                }
+                when (details) {
+                    is Loaded.Loading -> item { SongRowsPlaceholder() }
+                    is Loaded.Failed -> item { LoadFailed(details) }
+                    is Loaded.Done -> {
+                        songs(details.value.songs)
+                        items(details.value.shelves) { ShelfRow(it) }
+                    }
+                }
+            }
+        }
+    }
+}

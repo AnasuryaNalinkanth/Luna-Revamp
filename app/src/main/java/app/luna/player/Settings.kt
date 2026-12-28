@@ -16,6 +16,8 @@ object Settings {
     data class Values(
         val autoSkip: Boolean = true,
         val hideAi: Boolean = false,
+        /** Whether music and downloads carry on after Luna is swiped away from recent apps. */
+        val runWhenClosed: Boolean = false,
         /** Home offers to bring in a YouTube Music library until the listener says no. */
         val offerImport: Boolean = true,
         val streaming: AudioQuality = AudioQuality.AUTO,

@@ -30,6 +30,7 @@ class LunaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Settings.init(this)
+        MixTiming.init(this)
         AiArtists.init(this)
         BrokenSongs.init(this)
         Library.init(this)
@@ -79,7 +80,10 @@ object Downloads {
         DownloadService.sendRemoveDownload(context, SongDownloadService::class.java, songId, false)
 
     /** Carries on with anything left unfinished when the app was last closed. */
-    fun resume(context: Context) = DownloadService.start(context, SongDownloadService::class.java)
+    fun resume(context: Context) {
+        manager.resumeDownloads()
+        DownloadService.start(context, SongDownloadService::class.java)
+    }
 
     /** Safe on any thread. False for a download of the version a fix has since replaced. */
     fun isDone(uri: Uri) = manager.downloadIndex.getDownload(uri.schemeSpecificPart.substringBefore('/'))
@@ -122,6 +126,12 @@ class SongDownloadService : DownloadService(2, DEFAULT_FOREGROUND_NOTIFICATION_U
     // Android restarts this service itself when it was killed mid-download. Media3 ignores a scheduler from Android 12 on.
     // shortcut: on Android 11 and older, downloads waiting for internet may need Luna opened again, add one if that matters
     override fun getScheduler() = null
+
+    /** Unfinished songs keep what they have, and carry on when Luna is opened again. The service ends once nothing runs. */
+    override fun onTaskRemoved(rootIntent: Intent) {
+        super.onTaskRemoved(rootIntent)
+        if (!Settings.now.value.runWhenClosed) downloadManager.pauseDownloads()
+    }
 
     override fun getForegroundNotification(downloads: MutableList<Download>, notMetRequirements: Int): Notification {
         val openApp = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)

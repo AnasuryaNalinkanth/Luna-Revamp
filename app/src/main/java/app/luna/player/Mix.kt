@@ -1,6 +1,7 @@
 package app.luna.player
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.content.edit
@@ -80,16 +81,18 @@ class Listener(context: Context, private val scope: CoroutineScope) {
 
     /** What is known of this song. When that is nothing yet, starts listening and returns null. */
     fun edges(id: String): Edges? {
-        heard.getString(id, null)?.let { json -> runCatching { return lunaJson.decodeFromString<Edges>(json) } }
-        if (listening || id in failed) return null
+        val uri = songUri(id)
+        val key = uri.schemeSpecificPart // a fixed song plays another version, with its own beats
+        heard.getString(key, null)?.let { json -> runCatching { return lunaJson.decodeFromString<Edges>(json) } }
+        if (listening || key in failed) return null
         listening = true
         scope.launch {
             try {
-                val edges = runInterruptible(Dispatchers.IO) { listen(id) }
-                heard.edit { putString(id, lunaJson.encodeToString(edges)) }
+                val edges = runInterruptible(Dispatchers.IO) { listen(uri) }
+                heard.edit { putString(key, lunaJson.encodeToString(edges)) }
             } catch (e: Exception) {
-                failed += id // tried again the next time Luna starts
-                Log.w("LunaMix", "Could not listen to $id: ${e.message}")
+                failed += key // tried again the next time Luna starts
+                Log.w("LunaMix", "Could not listen to $key: ${e.message}")
             } finally {
                 listening = false
             }
@@ -97,7 +100,7 @@ class Listener(context: Context, private val scope: CoroutineScope) {
         return null
     }
 
-    private fun listen(id: String) = SoundReader(source, songUri(id)).use { song ->
+    private fun listen(uri: Uri) = SoundReader(source, uri).use { song ->
         val head = song.read(0, STRETCH_MS)
         val tail = song.read(song.lengthMs - STRETCH_MS, STRETCH_MS)
         fun beats(sound: Sound) = findBeats(sound.samples, sound.rate)?.let { it.copy(firstMs = it.firstMs + sound.startMs) }

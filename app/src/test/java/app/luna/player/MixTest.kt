@@ -41,6 +41,11 @@ class MixTest {
     }
 
     @Test
+    fun countsMixesThatKeptTime() {
+        assertEquals("2 of 3 stayed within 20 ms of the beat", summary(listOf(MixTime("a", 4), MixTime("b", 20), MixTime("c", 21))))
+    }
+
+    @Test
     fun leavesOutSilence() {
         val rate = 11000
         val sound = FloatArray(rate * 20) { if (it in rate * 2 until rate * 15) 0.5f else 0f }

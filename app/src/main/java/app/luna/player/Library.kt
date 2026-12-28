@@ -45,6 +45,7 @@ object Library {
         } else {
             db.delete("likes", "songId = ?", arrayOf(song.id))
         }
+        remember("like/${song.id}", removed = !liked)
     }
 
     fun played(song: Song) = change {
@@ -58,6 +59,7 @@ object Library {
         } else {
             db.delete("saved", "id = ?", arrayOf(item.id))
         }
+        remember("saved/${item.id}", removed = !saved)
     }
 
     fun createPlaylist(name: String, songs: List<Song> = emptyList()) = change {
@@ -69,37 +71,63 @@ object Library {
 
     /**
      * Adds what is not in Luna yet, and removes nothing. A playlist copied before gets its new songs.
-     * shortcut: anything removed in Luna but still in the account comes back, keep a list of removals if that annoys.
+     * What the listener removed in Luna stays away, even though it is still in the account.
      */
     fun import(found: Found) = change {
         val now = System.currentTimeMillis()
+        val removed = read("SELECT id FROM removed") { it.getString(0) }.toSet()
         found.liked.forEachIndexed { index, song ->
+            if ("like/${song.id}" in removed) return@forEachIndexed
             save(song)
-            addNew("likes", values("songId" to song.id, "at" to now - index))
+            addNew("likes", values("songId" to song.id, "at" to now - index, "imported" to 1L))
         }
         found.saved.forEachIndexed { index, item ->
-            addNew("saved", values("id" to item.id, "json" to lunaJson.encodeToString(item), "at" to now - index))
+            if ("saved/${item.id}" in removed) return@forEachIndexed
+            addNew("saved", values("id" to item.id, "json" to lunaJson.encodeToString(item), "at" to now - index, "imported" to 1L))
         }
         found.playlists.asReversed().forEach { list ->
+            if ("playlist/${list.id}" in removed) return@forEach
             val id = read("SELECT id FROM playlists WHERE source = ?", list.id) { it.getLong(0) }.firstOrNull()
                 ?: db.insertOrThrow("playlists", null, values("name" to list.name, "source" to list.id))
-            list.songs.forEach { add(id, it) }
+            list.songs.forEach { if ("playlist/${list.id}/${it.id}" !in removed) add(id, it) }
         }
     }
+
+    /** Takes out everything copied from an account, and starts afresh if one is copied again. */
+    fun removeImported() = change {
+        db.delete("likes", "imported = 1", null)
+        db.delete("saved", "imported = 1", null)
+        db.delete("playlist_songs", "playlistId IN (SELECT id FROM playlists WHERE source IS NOT NULL)", null)
+        db.delete("playlists", "source IS NOT NULL", null)
+        db.delete("removed", null, null)
+    }
+
+    private fun remember(what: String, removed: Boolean) {
+        if (removed) db.replace("removed", null, values("id" to what)) else db.delete("removed", "id = ?", arrayOf(what))
+    }
+
+    /** What a playlist, or one song in it, is called in the list of removals. Null for playlists made in Luna. */
+    private fun imported(playlistId: Long, songId: String? = null) = read("SELECT source FROM playlists WHERE id = $playlistId") { it.getString(0) }
+        .firstOrNull()?.let { listOfNotNull("playlist", it, songId).joinToString("/") }
 
     private fun addNew(table: String, row: ContentValues) = db.insertWithOnConflict(table, null, row, SQLiteDatabase.CONFLICT_IGNORE)
 
     fun setMix(id: Long, mix: PlaylistMix) = change { db.update("playlists", values("mix" to lunaJson.encodeToString(mix)), "id = $id", null) }
 
     fun deletePlaylist(id: Long) = change {
+        imported(id)?.let { remember(it, removed = true) }
         db.delete("playlist_songs", "playlistId = $id", null)
         db.delete("playlists", "id = $id", null)
     }
 
-    fun addToPlaylist(id: Long, song: Song) = change { add(id, song) }
+    fun addToPlaylist(id: Long, song: Song) = change {
+        add(id, song)
+        imported(id, song.id)?.let { remember(it, removed = false) }
+    }
 
     fun removeFromPlaylist(id: Long, songId: String) = change {
         db.delete("playlist_songs", "playlistId = $id AND songId = ?", arrayOf(songId))
+        imported(id, songId)?.let { remember(it, removed = true) }
     }
 
     private fun add(playlistId: Long, song: Song) {
@@ -146,19 +174,29 @@ object Library {
     }
 
     /** Songs and albums are kept as JSON, so new fields do not need a new table layout. */
-    private class Tables(context: Context) : SQLiteOpenHelper(context, "library.db", null, 3) {
+    private class Tables(context: Context) : SQLiteOpenHelper(context, "library.db", null, 4) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE songs (id TEXT PRIMARY KEY, json TEXT NOT NULL)")
-            db.execSQL("CREATE TABLE likes (songId TEXT PRIMARY KEY, at INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE likes (songId TEXT PRIMARY KEY, at INTEGER NOT NULL, imported INTEGER NOT NULL DEFAULT 0)")
             db.execSQL("CREATE TABLE history (songId TEXT PRIMARY KEY, at INTEGER NOT NULL)")
-            db.execSQL("CREATE TABLE saved (id TEXT PRIMARY KEY, json TEXT NOT NULL, at INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE saved (id TEXT PRIMARY KEY, json TEXT NOT NULL, at INTEGER NOT NULL, imported INTEGER NOT NULL DEFAULT 0)")
             db.execSQL("CREATE TABLE playlists (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, mix TEXT, source TEXT)")
             db.execSQL("CREATE TABLE playlist_songs (playlistId INTEGER, songId TEXT, position INTEGER, PRIMARY KEY (playlistId, songId))")
+            db.execSQL(REMOVED)
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if (oldVersion < 2) db.execSQL("ALTER TABLE playlists ADD COLUMN mix TEXT")
             if (oldVersion < 3) db.execSQL("ALTER TABLE playlists ADD COLUMN source TEXT") // its ID on YouTube Music, when it was copied from there
+            if (oldVersion < 4) {
+                db.execSQL("ALTER TABLE likes ADD COLUMN imported INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE saved ADD COLUMN imported INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(REMOVED)
+            }
+        }
+
+        private companion object {
+            const val REMOVED = "CREATE TABLE removed (id TEXT PRIMARY KEY)"
         }
     }
 }

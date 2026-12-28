@@ -14,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -106,12 +107,16 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             val readings = mutableListOf<Double>()
             var wait = 0
             var catchUpEnds = Long.MAX_VALUE
+            val offs = mutableListOf<Double>()
             var fadeFrom = if (mix == null) 0f else -1f // a mix fades in only once the beats have met
             while (helper.playbackState != Player.STATE_ENDED && helper.playerError == null) {
                 // Pausing, a phone call or picking another song ends the blend at once.
                 if (!main.playWhenReady || main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE || main.currentMediaItem?.mediaId != next) return
                 val gone = (helper.currentPosition - start) / (mix?.speed ?: 1f) / fade
-                if (gone >= 1) return
+                if (gone >= 1) {
+                    if (offs.isNotEmpty()) MixTiming.add(MixTime("${helper.mediaMetadata.title} into ${main.mediaMetadata.title}", offs.maxOf { abs(it) }.roundToInt()))
+                    return
+                }
                 if (SystemClock.elapsedRealtime() >= catchUpEnds) {
                     main.setPlaybackSpeed(1f)
                     catchUpEnds = Long.MAX_VALUE
@@ -125,13 +130,14 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
                     Log.d("LunaMix", "${off.toInt()} ms off the beat, ${(gone * 100).toInt()}% through")
                     if (fadeFrom >= 0) {
                         helper.setPlaybackSpeed(mix.speed * (1 + (off / 1000).coerceIn(-0.03, 0.03).toFloat()))
-                    } else if (abs(off) < 25 || gone > 0.4f) {
+                    } else if (abs(off) <= CLOSE_MS || gone > 0.4f) {
                         fadeFrom = gone
                     } else {
                         // The new song always starts a little late. Nobody hears it yet, so it can catch up in one quick go.
                         main.setPlaybackSpeed(1 - (off / CATCH_UP_MS).toFloat())
                         catchUpEnds = SystemClock.elapsedRealtime() + CATCH_UP_MS.toLong()
                     }
+                    if (fadeFrom >= 0) offs += off
                 }
                 if (fadeFrom >= 0) {
                     helper.volume = handover.volumes((gone - fadeFrom) / (1 - fadeFrom)).first

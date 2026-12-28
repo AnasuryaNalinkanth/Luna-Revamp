@@ -54,9 +54,10 @@ object Account {
         import()
     }
 
-    /** Forgets the session. What was already copied stays in Luna. */
-    fun signOut() {
+    /** Forgets the session, and what was copied with it if [removeMusic]. */
+    fun signOut(removeMusic: Boolean = false) {
         importing?.cancel()
+        if (removeMusic) Library.removeImported()
         file.edit { clear() }
         _profile.value = null
         _state.value = State.SignedOut

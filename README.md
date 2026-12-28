@@ -2,7 +2,18 @@
 
 An open source music player for Android, rebuilt from scratch in Kotlin.
 
-**Status:** early test build. It searches for songs, streams them in the background, keeps a queue and downloads songs for offline listening. The full design, library and song mixing come next.
+**Status:** alpha, getting ready for beta. Download the newest version from [Releases](https://github.com/AnasuryaNalinkanth/Luna-Revamp/releases). Luna checks for updates when it opens.
+
+## What it does
+
+- Searches YouTube Music, streams in the background and downloads songs for offline listening
+- Keeps likes, playlists, saved albums and a queue on the phone, with no account needed
+- Copies a library from YouTube Music, if you choose to sign in
+- Crossfades between songs, or lines up their beats with Auto Mix
+- Gives each playlist its own transitions with Custom Mix
+- Skips broken songs, and lets you pick another version of one
+
+A full mixing editor comes next, with waveforms, EQ and filters.
 
 ## Build it
 

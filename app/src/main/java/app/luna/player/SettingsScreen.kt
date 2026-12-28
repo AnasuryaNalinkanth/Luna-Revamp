@@ -1,5 +1,8 @@
 package app.luna.player
 
+import android.content.Intent
+import android.os.Build
+import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -35,6 +38,8 @@ fun SettingsScreen() = Column(Modifier.fillMaxSize()) {
         Quality("Download quality", now.downloading) { Settings.change(now.copy(downloading = it)) }
         SectionTitle("Playback")
         Transitions(now)
+        MixTimes()
+        SettingRow("Keep running when closed", "Music and downloads carry on after you swipe Luna away", { Settings.change(now.copy(runWhenClosed = !now.runWhenClosed)) }) { Switch(now.runWhenClosed, null) }
         SettingRow("Skip broken songs", "Move on when a song won't play", { Settings.change(now.copy(autoSkip = !now.autoSkip)) }) { Switch(now.autoSkip, null) }
         SettingRow("Leave out AI songs", "Keeps known AI artists out of Home and similar songs", { Settings.change(now.copy(hideAi = !now.hideAi)) }) { Switch(now.hideAi, null) }
         SectionTitle("About")
@@ -60,6 +65,7 @@ private fun AccountSettings() {
     val luna = LocalLuna.current
     val account by Account.state.collectAsStateWithLifecycle()
     val profile by Account.profile.collectAsStateWithLifecycle()
+    var leaving by remember { mutableStateOf(false) }
     Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
         Avatar(64.dp)
         Column {
@@ -72,18 +78,36 @@ private fun AccountSettings() {
         is Account.State.Importing -> SettingRow("Bringing in your music", now.step, {}) { CircularProgressIndicator(Modifier.size(24.dp)) }
         is Account.State.SignedIn -> SettingRow("Refresh your music", now.about, Account::import)
     }
-    if (account != Account.State.SignedOut) SettingRow("Sign out", "Forgets the sign-in. Copied music stays.", Account::signOut)
+    if (account != Account.State.SignedOut) SettingRow("Sign out", "Forgets the sign-in", { leaving = true })
+    if (leaving) AlertDialog(
+        onDismissRequest = { leaving = false },
+        confirmButton = { DialogButton("Keep") { leaving = false; Account.signOut() } },
+        dismissButton = { DialogButton("Remove") { leaving = false; Account.signOut(removeMusic = true) } },
+        title = { Text("Keep your copied music?") },
+        text = { Text("Luna can keep the likes, albums, artists and playlists it copied, or remove them. Songs you added to a copied playlist go with it. Downloads stay, and nothing changes in YouTube Music.") },
+    )
+}
+
+/** How well the last mixes stayed on the beat on this phone. Shown once there is one to report. */
+@Composable
+private fun MixTimes() {
+    val context = LocalContext.current
+    val times by MixTiming.last.collectAsStateWithLifecycle()
+    if (times.isNotEmpty()) SettingRow("Mix timing", "${summary(times)}. Tap to share the details.", {
+        val text = "${summary(times)} on ${Build.MODEL}\n" + times.joinToString("\n") { "${it.worstMs} ms: ${it.songs}" }
+        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+    })
 }
 
 @Composable
 private fun Transitions(now: Settings.Values) {
     Choice("Between songs", listOf(Transition.OFF to "Off", Transition.CROSSFADE to "Crossfade", Transition.MIX to "Auto Mix"), now.transition) { Settings.change(now.copy(transition = it)) }
     if (now.transition == Transition.MIX) Text(
-        "Lines up the beats when two songs have a similar tempo. Other songs get a plain ${now.crossfadeSeconds} second crossfade, and albums play as they are.",
+        "Lines up the beats when two songs have a similar tempo. Other songs get a plain crossfade, and albums play as they are.",
         Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall, color = Night.quiet,
     )
-    if (now.transition == Transition.CROSSFADE) Column(Modifier.padding(horizontal = 20.dp)) {
-        Text("Blend for ${now.crossfadeSeconds} seconds", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
+    if (now.transition != Transition.OFF) Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)) {
+        Text("${if (now.transition == Transition.MIX) "Crossfade other songs" else "Blend"} for ${now.crossfadeSeconds} seconds", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
         Slider(
             now.crossfadeSeconds.toFloat(), { Settings.change(now.copy(crossfadeSeconds = it.roundToInt())) },
             Modifier.semantics { contentDescription = "Crossfade seconds" }, valueRange = 1f..12f, steps = 10,

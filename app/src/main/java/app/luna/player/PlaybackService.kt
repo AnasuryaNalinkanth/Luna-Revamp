@@ -140,14 +140,21 @@ class PlaybackService : MediaSessionService() {
                         Player.EVENT_REPEAT_MODE_CHANGED,
                     )
                 ) {
-                    val queue = currentQueue()
-                    scope.launch(oneAtATime) { queueFile.save(queue) }
+                    saveQueue()
                     addSimilarSongs()
                 }
             }
         })
 
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(internetBack, Handler(Looper.getMainLooper()))
+
+        // Android can kill Luna without a word. Then the song carries on from at most half a minute back.
+        scope.launch {
+            while (true) {
+                delay(30_000)
+                if (player.isPlaying) saveQueue()
+            }
+        }
 
         scope.launch {
             SleepTimer.endsAt.collectLatest { end ->
@@ -162,7 +169,11 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, player).setSessionActivity(openApp).setCallback(Callback()).build()
     }
 
-    // shortcut: if Android kills Luna mid-song, that song restarts from its last pause, skip or seek, save on a timer if it matters
+    private fun saveQueue() {
+        val queue = currentQueue()
+        scope.launch(oneAtATime) { queueFile.save(queue) }
+    }
+
     private fun currentQueue() = SavedQueue(
         List(player.mediaItemCount) { player.getMediaItemAt(it).toSong() },
         player.currentMediaItemIndex,
@@ -243,6 +254,11 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+
+    /** Luna was swiped away from recent apps. Home and the lock screen never come here. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (Settings.now.value.runWhenClosed) super.onTaskRemoved(rootIntent) else pauseAllPlayersAndStopSelf()
+    }
 
     override fun onDestroy() {
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(internetBack)

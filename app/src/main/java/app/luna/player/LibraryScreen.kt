@@ -123,7 +123,7 @@ fun LikedScreen() {
     val found = remember(songs, text) { songs.filter { it.matches(text) } }
     SongsPage("Liked", count(songs.size), songs) {
         if (songs.isEmpty()) item { Message(Icons.Rounded.FavoriteBorder, "No liked songs yet", "Tap the heart on a song and it shows up here.") }
-        else item { SearchField(text, "Search your likes", { text = it }, { text = "" }) { focus.clearFocus() } }
+        else item { SearchField(text, "Search your likes", { text = it }, { text = "" }, Modifier.padding(top = 4.dp, bottom = 16.dp)) { focus.clearFocus() } }
         if (songs.isNotEmpty() && found.isEmpty()) item { Message(Icons.Rounded.SearchOff, "Nothing found", "None of your liked songs match.") }
         // Plays on through all the likes, not only the ones that match.
         items(found, key = { it.id }) { song -> SongRow(song, { luna.player?.play(songs, songs.indexOf(song)) }, Modifier.animateItem()) }

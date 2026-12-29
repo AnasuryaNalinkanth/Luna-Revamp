@@ -25,10 +25,29 @@ data class Song(
 
 /** Whether every word of [search] is in the title or artist. Accents and capitals don't matter, so "bjork" finds Björk. */
 internal fun Song.matches(search: String): Boolean {
-    fun plain(text: String) = Normalizer.normalize(text, Normalizer.Form.NFD).replace(accents, "").lowercase()
     val words = plain("$title $artist")
     return plain(search).split(' ').all { it in words }
 }
+
+/** The songs that match, or when there are none, those that would with one letter wrong in each longer word. */
+internal fun List<Song>.search(text: String): List<Song> = filter { it.matches(text) }.ifEmpty {
+    val typed = plain(text).split(' ')
+    filter { song ->
+        val name = plain("${song.title} ${song.artist}")
+        val words = name.split(' ')
+        typed.all { word -> word in name || word.length >= 4 && words.any { startsAlmostWith(it, word) } }
+    }
+}
+
+/** Whether [word] starts with [typed] once a letter is changed, added or left out, or two are swapped. */
+private fun startsAlmostWith(word: String, typed: String): Boolean {
+    val same = word.commonPrefixWith(typed).length
+    val (rest, left) = word.drop(same) to typed.drop(same)
+    return rest.drop(1).startsWith(left.drop(1)) || rest.startsWith(left.drop(1)) || rest.drop(1).startsWith(left) ||
+        rest.length > 1 && left.length > 1 && rest[0] == left[1] && rest[1] == left[0] && rest.drop(2).startsWith(left.drop(2))
+}
+
+private fun plain(text: String) = Normalizer.normalize(text, Normalizer.Form.NFD).replace(accents, "").lowercase()
 
 private val accents = Regex("\\p{Mn}")
 

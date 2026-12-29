@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import kotlinx.coroutines.CoroutineStart
@@ -67,32 +68,33 @@ fun PlayerScreen(ui: PlayerUi, onClose: () -> Unit) {
     val song = ui.song ?: return
     val luna = LocalLuna.current
     var queueOpen by remember { mutableStateOf(false) }
-    var pulled by remember { mutableFloatStateOf(0f) }
+    val flight = LocalFlight.current
+    DisposableEffect(flight) { onDispose { flight.pulled = 0f } }
     val tint = rememberTint(song.artwork)
     BackHandler(onBack = onClose)
 
     Box(
-        Modifier.fillMaxSize().graphicsLayer { translationY = pulled }.background(tint.sky).draggable(
-            rememberDraggableState { pulled = (pulled + it).coerceAtLeast(0f) }, Orientation.Vertical,
-            onDragStopped = { speed -> if (pulled > CLOSE_AFTER || speed > 2000) onClose() else pulled = 0f },
+        Modifier.fillMaxSize().slidesUp(flight).background(tint.sky).draggable(
+            rememberDraggableState { flight.pulled = (flight.pulled + it).coerceAtLeast(0f) }, Orientation.Vertical,
+            onDragStopped = { speed -> if (flight.pulled > CLOSE_AFTER || speed > 2000) onClose() else flight.pulled = 0f },
         ),
     ) {
         BoxWithConstraints {
             val sideways = maxWidth > maxHeight
             if (sideways) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    PlayerCover(ui, tint.sky, Modifier.weight(1f))
+                    PlayerCover(ui, tint.sky, Modifier.weight(1f).zIndex(1f))
                     Column(Modifier.weight(1f).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Right)).navigationBarsPadding()) { Controls(ui, song, tint, true) { queueOpen = true } }
                 }
             } else {
                 Column(Modifier.navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    PlayerCover(ui, tint.sky, Modifier.weight(1f))
+                    PlayerCover(ui, tint.sky, Modifier.weight(1f).zIndex(1f))
                     Controls(ui, song, tint, false) { queueOpen = true }
                 }
             }
             // On its side, the right half belongs to the controls.
             Row(
-                Modifier.fillMaxWidth(if (sideways) 0.5f else 1f).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Left)).statusBarsPadding().padding(horizontal = Space.edge, vertical = Space.small),
+                Modifier.fillMaxWidth(if (sideways) 0.5f else 1f).graphicsLayer { alpha = (flight.progress.value * 2 - 1).coerceAtLeast(0f) }.windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Left)).statusBarsPadding().padding(horizontal = Space.edge, vertical = Space.small),
                 Arrangement.spacedBy(Space.small),
             ) {
                 IconAction(Icons.Rounded.KeyboardArrowDown, "Close player", onClose, Modifier.glass(), Color.White, 30.dp)
@@ -176,11 +178,12 @@ private fun PlayerCover(ui: PlayerUi, sky: Color, modifier: Modifier) = BoxWithC
     val width = maxWidth
     val height = minOf(maxHeight, width * 1.12f) // taller would cut too much off a square cover's sides
     // Fades into the page's colour. Fading the cover itself would need a layer of its own, which costs more than all the rest.
-    MixingCover(ui, width, height, Modifier.drawWithCache {
+    val flight = LocalFlight.current
+    MixingCover(ui, width, height, Modifier.lands(flight).drawWithCache {
         val fade = Brush.verticalGradient(0f to sky.copy(alpha = 0f), 1f to sky, startY = size.height * 0.68f)
         onDrawWithContent {
             drawContent()
-            drawRect(fade, Offset(0f, size.height * 0.68f))
+            drawRect(fade, Offset(0f, size.height * 0.68f), alpha = flight.progress.value)
         }
     })
 }

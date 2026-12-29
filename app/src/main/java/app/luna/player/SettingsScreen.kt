@@ -81,6 +81,7 @@ fun SettingsCategoryScreen(category: SettingsCategory) = SettingsPage(category.t
             SwitchRow(Icons.Rounded.PlayCircle, "Keep running when closed", "Music and downloads carry on after you swipe Luna away", now.runWhenClosed) { Settings.change(now.copy(runWhenClosed = it)) }
         }
         SettingsCategory.SUGGESTIONS -> {
+            SwitchRow(Icons.Rounded.Search, "Search suggestions", "Sends what you type to YouTube before you press search", now.suggestSearches) { Settings.change(now.copy(suggestSearches = it)) }
             SwitchRow(Icons.Rounded.FilterAlt, "Leave out AI songs", "Keeps known AI artists out of Home and similar songs", now.hideAi) { Settings.change(now.copy(hideAi = it)) }
             SettingRow(Icons.AutoMirrored.Rounded.ListAlt, "AI artist list", "From Ammit, with data from Soul Over AI and loved.music (CC BY 4.0) and others", { links.openUri("https://github.com/AnasuryaNalinkanth/Luna-Revamp/blob/main/app/src/main/res/raw/ai_artists.txt") })
         }

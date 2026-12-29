@@ -1,13 +1,21 @@
 package app.luna.player
 
+import android.Manifest
+import android.app.Activity
 import android.app.Application
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -22,12 +30,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.Executors
 
-class LunaApp : Application() {
+class LunaApp : Application(), SingletonImageLoader.Factory {
+    override fun newImageLoader(context: PlatformContext) = ImageLoader.Builder(context).components { add(Covers.Kept) }.build()
+
     /** Before everything else, or it would miss the crashes that keep Luna from opening. */
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
@@ -44,6 +57,7 @@ class LunaApp : Application() {
         BrokenSongs.init(this)
         Library.init(this)
         Account.init(this)
+        Covers.init(this)
         Downloads.init(this)
     }
 }
@@ -70,7 +84,14 @@ object Downloads {
     /** Every download by song ID, oldest first. */
     val songs: StateFlow<Map<String, SongDownload>> = _songs
 
+    /** Null until the downloads have been read, which is not the same as having none. */
+    private val covers = MutableStateFlow<Set<String>?>(null)
+
+    /** Waits for the downloads to be read, right after Luna starts. */
+    suspend fun ready() { covers.first { it != null } }
+
     fun init(context: Context) {
+        scope.launch { covers.filterNotNull().collectLatest { Covers.keep(it) } }
         val database = StandaloneDatabaseProvider(context)
         cache = SimpleCache(File(context.filesDir, "downloads"), NoOpCacheEvictor(), database)
         streamed = SimpleCache(File(context.cacheDir, "songs"), LeastRecentlyUsedCacheEvictor(STREAMED_BYTES), database)
@@ -85,9 +106,16 @@ object Downloads {
     }
 
     fun add(context: Context, song: Song) {
-        keepCover(context, song)
+        askToNotify(context)
         val request = DownloadRequest.Builder(song.id, songUri(song.id)).setData(lunaJson.encodeToString(song).toByteArray()).build()
         DownloadService.sendAddDownload(context, SongDownloadService::class.java, request, false)
+    }
+
+    /** The first download is when progress in a notification starts to mean something. After a no, Luna doesn't ask again, and downloads go on without it. */
+    private fun askToNotify(context: Context) {
+        if (Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val screen = generateSequence(context) { (it as? ContextWrapper)?.baseContext }.firstNotNullOfOrNull { it as? Activity } ?: return
+        if (!screen.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) screen.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
     }
 
     fun remove(context: Context, songId: String) =
@@ -119,6 +147,7 @@ object Downloads {
                     }
                 }
             }
+            covers.value = _songs.value.values.mapNotNullTo(mutableSetOf()) { it.song.artwork }
         }
     }
 

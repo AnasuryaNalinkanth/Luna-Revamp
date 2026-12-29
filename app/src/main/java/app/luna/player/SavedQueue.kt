@@ -1,5 +1,6 @@
 package app.luna.player
 
+import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
 import kotlinx.serialization.Serializable
@@ -21,6 +22,10 @@ data class SavedQueue(
 /** The queue on disk. AtomicFile keeps the previous copy if the app is killed while saving. */
 class QueueFile(file: File) {
     private val file = AtomicFile(file)
+
+    companion object {
+        fun of(context: Context) = QueueFile(File(context.filesDir, "queue.json"))
+    }
 
     @Synchronized
     fun save(queue: SavedQueue) {

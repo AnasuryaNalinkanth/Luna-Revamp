@@ -1,6 +1,5 @@
 package app.luna.player
 
-import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -44,7 +43,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -57,17 +55,10 @@ private val sizeInAddress = Regex("=(w\\d+-h\\d+|s\\d+)")
 /** YouTube Music serves covers at the size asked for in the address. */
 internal fun coverAt(url: String, pixels: Int) = url.replace(sizeInAddress, "=w$pixels-h$pixels")
 
-/** The size kept for downloaded songs, whatever size a screen asks for. */
-internal const val KEPT_COVER = 544
+internal fun coverWidth(url: String) = sizeInAddress.find(url)?.value?.dropWhile { !it.isDigit() }?.takeWhile { it.isDigit() }?.toInt()
 
 /** The cover in every list row. */
 val ROW_COVER = 56.dp
-
-/** Saves a downloaded song's cover too. shortcut: it sits in the image cache, which drops old covers when full, store it with the song if that shows. */
-fun keepCover(context: Context, song: Song) {
-    val url = song.artwork ?: return
-    SingletonImageLoader.get(context).enqueue(ImageRequest.Builder(context).data(coverAt(url, KEPT_COVER)).build())
-}
 
 /** Every cover in Luna: loaded at the size it is shown, with a moon while there is none. */
 @Composable

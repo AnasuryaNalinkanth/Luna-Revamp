@@ -135,9 +135,9 @@ private fun MiniPlayer(ui: PlayerUi, style: MiniStyle, onOpen: () -> Unit) {
             Playing(ui, 44.dp, 22.dp, tint, Modifier.weight(1f))
             Buttons(ui, tint.moon) { PlayPause(ui, 48.dp, Color.Transparent, tint.moon) }
         }
-        MiniStyle.COVER -> BoxWithConstraints(card.clip(RoundedCornerShape(Corner.large)).opens(onOpen)) {
+        MiniStyle.COVER -> BoxWithConstraints(card.clip(RoundedCornerShape(Corner.large)).background(tint.sky).opens(onOpen)) {
             // Before Android 12 the blur does nothing, and the layer of colour alone keeps the text readable.
-            Crossfade(song.artwork, Modifier.matchParentSize().blur(12.dp), tween(300), "cover") { Cover(it, this.maxWidth, shape = RectangleShape, height = 108.dp) }
+            Crossfade(song.artwork, Modifier.matchParentSize().takesOff(Corner.large, true).blur(12.dp), tween(300), "cover") { Cover(it, this.maxWidth, shape = RectangleShape, height = 108.dp) }
             Box(Modifier.matchParentSize().background(tint.sky.copy(alpha = 0.62f)))
             Column(Modifier.padding(top = Space.large, bottom = Space.large)) {
                 Row(Modifier.padding(start = Space.tiny, end = Space.small), verticalAlignment = Alignment.CenterVertically) {
@@ -148,7 +148,7 @@ private fun MiniPlayer(ui: PlayerUi, style: MiniStyle, onOpen: () -> Unit) {
             }
         }
         MiniStyle.BIG -> Row(card.clip(RoundedCornerShape(Corner.large)).background(Night.raised).opens(onOpen).padding(Space.medium)) {
-            SkipSwipe(ui, Modifier.clip(RoundedCornerShape(Corner.small))) { Cover(it?.artwork, 104.dp, shape = RectangleShape) }
+            SkipSwipe(ui, Modifier.clip(RoundedCornerShape(Corner.small))) { Cover(it?.artwork, 104.dp, Modifier.takesOff(Corner.small, it == ui.song), shape = RectangleShape) }
             Column(Modifier.weight(1f).padding(start = Space.tiny)) {
                 Playing(ui, 0.dp, 0.dp, nightTint, Modifier)
                 Line(ui, Night.lilac, Night.deepPurple, Modifier.padding(start = Space.medium, end = Space.tiny, top = Space.small, bottom = Space.tiny))
@@ -176,7 +176,7 @@ private fun MiniDisc(ui: PlayerUi, onOpen: () -> Unit) {
         Ring(ui, if (ui.error != null) Night.warning else Night.lilac, Night.deepPurple, Modifier.matchParentSize())
         SkipSwipe(ui, Modifier.clip(CircleShape)) {
             Box(contentAlignment = Alignment.Center) {
-                Cover(it?.artwork, 48.dp, shape = CircleShape)
+                Cover(it?.artwork, 48.dp, Modifier.takesOff(24.dp, it == ui.song), shape = CircleShape)
                 // No room to write it, so only screen readers say it.
                 Box(Modifier.semantics(mergeDescendants = true) { if (mixing) stateDescription = "Mix in progress" }) { PlayPause(ui, 48.dp, Night.sky.copy(alpha = 0.5f), Night.moon, onHold = onOpen) }
             }
@@ -201,7 +201,7 @@ private fun Modifier.swipesUp(onOpen: () -> Unit): Modifier {
 @Composable
 private fun Playing(ui: PlayerUi, cover: Dp, corner: Dp, tint: Tint, modifier: Modifier, title: TextStyle = MaterialTheme.typography.bodyLarge) = SkipSwipe(ui, modifier.clipToBounds()) { song ->
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (cover > 0.dp) Cover(song?.artwork, cover, shape = RoundedCornerShape(corner))
+        if (cover > 0.dp) Cover(song?.artwork, cover, Modifier.takesOff(corner, song == ui.song), shape = RoundedCornerShape(corner))
         if (song != null) Column(Modifier.padding(start = Space.medium, end = Space.small), Arrangement.spacedBy(Space.tiny)) {
             Text(song.title, Modifier.basicMarquee(), maxLines = 1, style = title, color = tint.moon)
             val failed = ui.error != null && song == ui.song

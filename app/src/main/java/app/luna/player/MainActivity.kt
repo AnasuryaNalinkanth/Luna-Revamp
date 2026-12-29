@@ -9,14 +9,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -122,13 +119,18 @@ private fun App() {
         if (refusing) messages.showSnackbar("YouTube is refusing songs right now. Your downloads still play.")
     }
 
-    CompositionLocalProvider(LocalLuna provides luna) {
+    val playerUp = playerOpen && player?.song != null
+    val flight = remember { CoverFlight(playerUp) }
+    LaunchedEffect(playerUp) { flight.progress.animateTo(if (playerUp) 1f else 0f, tween(if (playerUp) 340 else 280)) }
+    val playerSeen by remember { derivedStateOf { flight.progress.value > 0 } }
+
+    CompositionLocalProvider(LocalLuna provides luna, LocalFlight provides flight) {
         BackHandler(navigation.canGoBack) { go(navigation.back()) }
         val pages = rememberSaveableStateHolder()
         // Screen readers must not wander into the screens behind the player.
         var dock by remember { mutableStateOf(0.dp) }
         val density = LocalDensity.current
-        Box(if (playerOpen && player?.song != null) Modifier.clearAndSetSemantics {} else Modifier) {
+        Box(if (playerUp) Modifier.clearAndSetSemantics {} else Modifier) {
             AnimatedContent(
                 navigation, Modifier.fillMaxSize(),
                 transitionSpec = {
@@ -169,10 +171,7 @@ private fun App() {
                 Modifier.align(Alignment.BottomCenter).onSizeChanged { dock = with(density) { it.height.toDp() } },
             )
         }
-        AnimatedVisibility(
-            playerOpen && player?.song != null,
-            enter = slideInVertically(tween(300)) { it }, exit = slideOutVertically(tween(260)) { it },
-        ) { if (player != null) PlayerScreen(player) { playerOpen = false } }
+        if (player != null && (playerUp || playerSeen)) PlayerScreen(player) { playerOpen = false }
         Box(Modifier.fillMaxSize().padding(bottom = dock), Alignment.BottomCenter) { Messages(messages) }
         UpdateOffer()
         menu?.let { SongMenuSheet(it) { menu = null } }

@@ -42,6 +42,8 @@ fun SettingsScreen() = Column(Modifier.fillMaxSize()) {
         SettingRow("Keep running when closed", "Music and downloads carry on after you swipe Luna away", { Settings.change(now.copy(runWhenClosed = !now.runWhenClosed)) }) { Switch(now.runWhenClosed, null) }
         SettingRow("Skip broken songs", "Move on when a song won't play", { Settings.change(now.copy(autoSkip = !now.autoSkip)) }) { Switch(now.autoSkip, null) }
         SettingRow("Leave out AI songs", "Keeps known AI artists out of Home and similar songs", { Settings.change(now.copy(hideAi = !now.hideAi)) }) { Switch(now.hideAi, null) }
+        SectionTitle("Mini player")
+        MiniStyles(now.miniPlayer) { Settings.change(now.copy(miniPlayer = it)) }
         SectionTitle("About")
         SettingRow("Check for updates", checked, {
             scope.launch {

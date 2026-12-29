@@ -11,6 +11,9 @@ import kotlinx.serialization.Serializable
 /** How one song gives way to the next. One choice, so two ways can never be on at once. */
 enum class Transition { OFF, CROSSFADE, MIX }
 
+/** How the mini player looks. Saved by name, so rename one and everyone who chose it gets the default. */
+enum class MiniStyle(val title: String) { CARD("Card"), PANEL("Panel"), SLIM("Slim"), COVER("Cover"), BAR("One bar"), BIG("Big") }
+
 object Settings {
     @Serializable
     data class Values(
@@ -24,6 +27,7 @@ object Settings {
         val downloading: AudioQuality = AudioQuality.HIGH,
         val transition: Transition = Transition.OFF,
         val crossfadeSeconds: Int = 6,
+        val miniPlayer: MiniStyle = MiniStyle.CARD,
         /** Newest first. */
         val searches: List<String> = emptyList(),
     )

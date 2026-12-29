@@ -26,8 +26,14 @@ class Hearing internal constructor(private val bars: Model, private val sounds: 
         override fun close() {}
     }
 
-    /** How likely a bar starts at each of [BAR_FRAMES] moments, [BAR_FRAME_MS] apart, from [fromMs] into the sound. */
-    fun barStarts(sound: Sound, fromMs: Double): FloatArray = bars.run(pitches(sound.at(PITCH_RATE, fromMs, BAR_FRAMES * PITCH_HOP)))
+    /**
+     * How likely a bar starts at each moment of the stretch from [fromMs], [BAR_FRAME_MS] apart, as log odds, so below 0 is
+     * unlikely. It only listens to the first and last third, and the rest is NaN. All at once takes nine times the memory, 300 MB, and finds no more bars.
+     */
+    fun barStarts(sound: Sound, fromMs: Double): FloatArray {
+        fun third(at: Int) = bars.run(pitches(sound.at(PITCH_RATE, fromMs + at * BAR_FRAMES * BAR_FRAME_MS, BAR_FRAMES * PITCH_HOP)))
+        return third(0) + FloatArray(BAR_FRAMES) { Float.NaN } + third(2)
+    }
 
     /** How much of a voice there is around [fromMs], in thousandths. What the model hears is seldom sure, so 127 is plenty. */
     fun voice(sound: Sound, fromMs: Double): Byte {
@@ -41,7 +47,7 @@ class Hearing internal constructor(private val bars: Model, private val sounds: 
     }
 
     companion object {
-        const val BAR_FRAMES = 1500
+        const val BAR_FRAMES = 500 // 10 seconds
         const val BAR_FRAME_MS = 20.0
         private val VOICES = intArrayOf(0, 24, 25, 27, 29, 30, 31, 249) // speech, singing, choir, chant, two more ways of singing, rapping, vocal music
 

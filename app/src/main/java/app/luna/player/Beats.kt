@@ -153,7 +153,7 @@ private const val ASKED = 4 // stretches at most, evenly spread. More of them di
 /** How likely bars start on this [half] beat of them, going by the best moment within 60 ms of each. */
 private fun Beats.at(half: Int, starts: FloatArray): Double =
     generateSequence(firstMs + half * periodMs / 2) { it + HALVES * periodMs / 2 }.map { ((it - HEARD_LATE_MS) / Hearing.BAR_FRAME_MS).roundToInt() }
-        .takeWhile { it < starts.size }.map { at -> (at - 3..at + 3).maxOf { starts.getOrElse(it) { 0f } }.toDouble() }.average()
+        .takeWhile { it < starts.size }.map { at -> (at - 3..at + 3).maxOf { starts.getOrElse(it) { Float.NaN } }.toDouble() }.filterNot { it.isNaN() }.average()
 
 private const val HEARD_LATE_MS = 20 // how much later than the model [findBeats] puts a beat
 

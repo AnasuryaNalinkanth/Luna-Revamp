@@ -143,13 +143,13 @@ class BeatsTest {
     @Test
     fun aModelPicksTheFirstBeatOfTheBarOverTheKickDrum() {
         // Bars start 1000 ms in and every 2000 ms after that, on half beat 4. The kick drum is on half beat 0.
-        val starts = FloatArray(Hearing.BAR_FRAMES) { if (it % 100 == 50) 1f else 0f }
+        val starts = FloatArray(3 * Hearing.BAR_FRAMES) { if (it % 100 == 50) 1f else 0f }
         val asked = mutableListOf<Int>()
         val beats = settle(List(9) { heard(0.0, 0) }, 16_000.0) { i -> starts.also { asked += i } }
         assertTrue("asks at most four times, not $asked", asked.size in 2..4)
         beats.forEachIndexed { i, it -> assertEquals(1000.0, (it.firstMs - i * 16_000).mod(2000.0), 0.01) }
         // Half a beat off the drums is never a bar, whatever the model says.
-        settle(List(5) { heard(0.0, 0) }, 16_000.0) { FloatArray(Hearing.BAR_FRAMES) { if (it % 100 == 12) 1f else 0f } }
+        settle(List(5) { heard(0.0, 0) }, 16_000.0) { FloatArray(3 * Hearing.BAR_FRAMES) { if (it % 100 == 12) 1f else 0f } }
             .forEach { assertEquals(0.0, it.firstMs.mod(500.0), 0.01) }
     }
 }

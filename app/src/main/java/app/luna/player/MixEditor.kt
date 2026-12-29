@@ -3,8 +3,12 @@ package app.luna.player
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -29,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -144,35 +149,47 @@ private fun Editor(page: Page.MixEditor, old: Wave, new: Wave, start: CustomMix,
     }
 
     BackHandler(changed) { leaving = true }
+    var tuning by rememberSaveable { mutableStateOf(start.preset == null) }
     Column {
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconAction(Icons.Rounded.Close, "Close", { if (changed) leaving = true else luna.back() }, tint = Night.moon)
             Text("Custom mix", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
-            DialogButton("Save", changed || !inUse) { onSave(mix) }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            val playhead = rememberPlayhead(preview, playing)
-            Lane(page.old, old, mix, mix.outMs, mix.speed, 1f, mix.volume.old, mix.eq.oldBass, mix.eq.oldTreble, playhead) { change(mix.copy(outMs = it).fitted(old, new)) }
-            Lane(page.new, new, mix, mix.inMs, 1f, 0f, mix.volume.new, mix.eq.newBass, mix.eq.newTreble, playhead) { change(mix.copy(inMs = it).fitted(old, new)) }
-            mix.warning(old, new)?.let { Text(it, Modifier.padding(horizontal = 20.dp, vertical = 6.dp), Night.quiet, style = MaterialTheme.typography.bodySmall) }
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 10.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-                FilledIconButton({ if (playing) preview.pause() else preview.play() }, Modifier.size(56.dp), ready != null) {
-                    Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause preview" else "Hear this mix", Modifier.size(32.dp))
-                }
-                val failure = problem
-                if (making) CircularProgressIndicator(Modifier.size(20.dp), Night.lilac, 2.dp)
-                Text(
-                    if (making) "Mixing" else failure ?: "Drag a song to move it by bars. The arrows move it by one beat.",
-                    Modifier.weight(1f), Night.quiet, style = MaterialTheme.typography.bodySmall,
-                )
-                if (failure != null) DialogButton("Try again") { attempt++ }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+            val playhead = rememberPlayhead(preview, playing, ready?.leadMs ?: AROUND_MS)
+            Lane("Ends with", page.old, old, mix, mix.outMs, mix.speed, 1f, mix.volume.old, mix.eq.oldBass, mix.eq.oldTreble, playhead) { change(mix.copy(outMs = it).fitted(old, new)) }
+            Lane("Starts with", page.new, new, mix, mix.inMs, 1f, 0f, mix.volume.new, mix.eq.newBass, mix.eq.newTreble, playhead) { change(mix.copy(inMs = it).fitted(old, new)) }
+            Text(mix.warning(old, new) ?: "Drag either song. It locks onto the bars.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), Night.quiet, style = MaterialTheme.typography.bodySmall)
+            Choices("Style", CustomMix.Preset.entries, mix.preset, { it.title }) { change(mix.with(it)) }
+            Text(mix.preset?.about ?: "Your own settings.", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), Night.quiet, style = MaterialTheme.typography.bodySmall)
+            Choices("Length: ${(mix.lengthMs / 1000).roundToInt()} seconds", CustomMix.LENGTHS.filter { mix.copy(bars = it).fits(old, new) }, mix.bars, { "$it bars" }) { change(mix.copy(bars = it).fitted(old, new)) }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 12.dp).clickable(onClickLabel = if (tuning) "Hide" else "Show", role = Role.Button) { tuning = !tuning }.padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Fine-tune", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Icon(if (tuning) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Night.lilac)
             }
-            Choices("Length", CustomMix.LENGTHS.filter { mix.copy(bars = it).fits(old, new) }, mix.bars, { "$it bars" }) { change(mix.copy(bars = it).fitted(old, new)) }
-            Choices("Preset", CustomMix.Preset.entries, mix.preset, { it.title }) { change(mix.with(it)) }
-            Choices("Volume", CustomMix.Volume.entries, mix.volume, { it.title }) { change(mix.copy(volume = it)) }
-            Choices("EQ", CustomMix.Eq.entries, mix.eq, { it.title }) { change(mix.copy(eq = it)) }
-            Choices("Filter", CustomMix.Filter.entries, mix.filter, { it.title }) { change(mix.copy(filter = it)) }
+            if (tuning) {
+                Nudge(page.old, old.beatsAt(mix.outMs)) { change(mix.copy(outMs = mix.outMs + it).fitted(old, new)) }
+                Nudge(page.new, new.beatsAt(mix.inMs)) { change(mix.copy(inMs = mix.inMs + it).fitted(old, new)) }
+                Choices("Volume", CustomMix.Volume.entries, mix.volume, { it.title }) { change(mix.copy(volume = it)) }
+                Choices("EQ", CustomMix.Eq.entries, mix.eq, { it.title }) { change(mix.copy(eq = it)) }
+                Choices("Filter", CustomMix.Filter.entries, mix.filter, { it.title }) { change(mix.copy(filter = it)) }
+            }
         }
+        // Outside the scrolling part, so a change can be heard and kept from anywhere.
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            val failure = problem
+            FilledTonalButton({ if (playing) preview.pause() else preview.play() }, Modifier.weight(1f).height(52.dp), ready != null) {
+                if (making) CircularProgressIndicator(Modifier.size(20.dp), Night.lilac, 2.dp)
+                else Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
+                Text(if (making) "Mixing" else if (playing) "Pause" else "Hear it", Modifier.padding(start = 8.dp))
+            }
+            Button({ onSave(mix) }, Modifier.weight(1f).height(52.dp), changed || !inUse) { Text(if (changed || !inUse) "Save" else "Saved") }
+            if (failure != null) IconAction(Icons.Rounded.Refresh, "Try again", { attempt++ }, tint = Night.lilac)
+        }
+        problem?.let { Text(it, Modifier.padding(horizontal = 20.dp), Night.warning, style = MaterialTheme.typography.bodySmall) }
     }
     if (leaving) AlertDialog(
         onDismissRequest = { leaving = false },
@@ -184,20 +201,20 @@ private fun Editor(page: Page.MixEditor, old: Wave, new: Wave, start: CustomMix,
 
 /** Milliseconds since the mix began, negative before it. Read it only while drawing, so nothing else is redone for it. */
 @Composable
-private fun rememberPlayhead(preview: Player, playing: Boolean): State<Double> {
-    val at = remember { mutableDoubleStateOf(-AROUND_MS) }
-    LaunchedEffect(preview, playing) {
+private fun rememberPlayhead(preview: Player, playing: Boolean, leadMs: Double): State<Double> {
+    val at = remember { mutableDoubleStateOf(-leadMs) }
+    LaunchedEffect(preview, playing, leadMs) {
         do {
-            withFrameNanos { at.doubleValue = preview.currentPosition - AROUND_MS }
+            withFrameNanos { at.doubleValue = preview.currentPosition - leadMs }
         } while (playing)
     }
     return at
 }
 
-/** One song along the time of the mix. [at] is where in the song the mix starts, and dragging changes it. [before] is how loud it is until then. */
+/** One song along the time of the mix. [at] is where in the song the mix starts, and dragging changes it, a bar at a time. [before] is how loud it is until then. */
 @Composable
 private fun Lane(
-    song: Song, wave: Wave, mix: CustomMix, at: Double, speed: Float, before: Float, volume: (Float) -> Float, noBass: (Float) -> Float, noTreble: (Float) -> Float,
+    part: String, song: Song, wave: Wave, mix: CustomMix, at: Double, speed: Float, before: Float, volume: (Float) -> Float, noBass: (Float) -> Float, noTreble: (Float) -> Float,
     playhead: State<Double>, onMove: (Double) -> Unit,
 ) {
     val touch = LocalHapticFeedback.current
@@ -205,32 +222,34 @@ private fun Lane(
     var width by remember { mutableIntStateOf(1) }
     var pulled by remember { mutableFloatStateOf(0f) }
     val view = mix.lengthMs * 1.5
+    /** The bar line nearest to where the finger has pulled the song. */
+    fun snapped() = if (pulled == 0f) at else beats.onBar(at - pulled * view * speed / width)
     val move by rememberUpdatedState(onMove)
-    val place by rememberUpdatedState(at)
-    val bar by rememberUpdatedState(beats.periodMs * 4)
-    val msPerPixel by rememberUpdatedState(view * speed / width)
-    Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
-            Text("${beats.bpm.roundToInt()} BPM, from ${clock(at)}", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
-        }
-        IconAction(Icons.Rounded.ChevronLeft, "Start ${song.title} a beat earlier", { onMove(at - beats.periodMs) })
-        IconAction(Icons.Rounded.ChevronRight, "Start ${song.title} a beat later", { onMove(at + beats.periodMs) })
+    val place by rememberUpdatedState(::snapped)
+    // Slides from bar to bar instead of jumping.
+    val shown by animateFloatAsState(snapped().toFloat(), spring(stiffness = Spring.StiffnessMedium), label = "place")
+    Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Text(part, style = MaterialTheme.typography.bodySmall, color = Night.quiet)
+        Text(song.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+        Text(clock(snapped()), style = MaterialTheme.typography.bodySmall, color = Night.quiet)
     }
-    val drag = rememberDraggableState { pulled += it }
+    val drag = rememberDraggableState {
+        val was = place()
+        pulled += it
+        if (place() != was) touch.performHapticFeedback(HapticFeedbackType.SegmentTick)
+    }
     Canvas(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(104.dp).clip(RoundedCornerShape(12.dp)).background(Night.card)
             .semantics { contentDescription = "${song.title}, mixing from ${clock(at)}" }
             .draggable(drag, Orientation.Horizontal, onDragStopped = {
-                // By whole bars, so songs lined up with the arrows stay that way even where the bar lines are a wrong guess.
-                move(place - (pulled * msPerPixel / bar).roundToInt() * bar)
+                val to = place()
                 pulled = 0f
-                touch.performHapticFeedback(HapticFeedbackType.LongPress)
+                move(to)
             }),
     ) {
         width = size.width.toInt().coerceAtLeast(1)
         val left = -mix.lengthMs * 0.25
-        val from = at - pulled * view * speed / size.width
+        val from = shown.toDouble()
         fun x(ms: Double) = ((ms - left) / view * size.width).toFloat()
         drawRect(Night.raised, Offset(x(0.0), 0f), Size(x(mix.lengthMs) - x(0.0), size.height))
         bars(wave, mix, from, speed, left, view, before, volume, noBass, noTreble)
@@ -280,15 +299,24 @@ private fun DrawScope.bars(
     }
 }
 
+/** Moves a song by single beats, for when Luna guessed the bars wrong. */
+@Composable
+private fun Nudge(song: Song, beats: Beats, onMove: (Double) -> Unit) =
+    Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+            Text("${beats.bpm.roundToInt()} BPM, move by one beat", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
+        }
+        IconAction(Icons.Rounded.ChevronLeft, "Start ${song.title} a beat earlier", { onMove(-beats.periodMs) }, tint = Night.moon)
+        IconAction(Icons.Rounded.ChevronRight, "Start ${song.title} a beat later", { onMove(beats.periodMs) }, tint = Night.moon)
+    }
+
 @Composable
 private fun <T> Choices(title: String, all: List<T>, chosen: T?, name: (T) -> String, onChoose: (T) -> Unit) {
-    Text(title, Modifier.padding(start = 20.dp, top = 10.dp), style = MaterialTheme.typography.labelLarge, color = Night.quiet)
+    Text(title, Modifier.padding(start = 20.dp, top = 12.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge, color = Night.quiet)
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), Arrangement.spacedBy(8.dp)) {
         all.forEach { one ->
-            FilterChip(
-                one == chosen, { onChoose(one) }, { Text(name(one)) },
-                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Night.purple, selectedLabelColor = Night.moon),
-            )
+            Choice(name(one), one == chosen) { onChoose(one) }
         }
     }
 }

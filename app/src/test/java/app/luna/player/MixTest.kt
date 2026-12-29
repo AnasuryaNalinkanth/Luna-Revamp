@@ -6,44 +6,38 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MixTest {
-    private fun song(bpm: Double, strength: Double = 3.0) =
-        Edges(700.0, 200_000.0, Beats(60_000 / bpm, 250.0, strength), Beats(60_000 / bpm, 165_100.0, strength))
+    private fun song(bpm: Double, strength: Double = 3.0): Wave {
+        val period = 60_000 / bpm
+        val bars = List(12) { i -> Beats(period, 250 + Math.ceil(i * 15_000 / period / 4) * 4 * period, strength) }
+        return Wave(200_000, 700.0, 198_000.0, ByteArray(0), ByteArray(0), ByteArray(0), bars)
+    }
 
-    private fun fromBeat(ms: Double, period: Double) = ms.mod(period).let { minOf(it, period - it) }
+    private fun offBar(ms: Double, bpm: Double) = (ms - 250).mod(240_000 / bpm).let { minOf(it, 240_000 / bpm - it) }
 
     @Test
-    fun startsOnABeatOfBothSongs() {
-        val mix = planMix(song(120.0), song(122.0))!!
-        assertEquals(0.0, fromBeat(mix.outMs - 165_100.0, 500.0), 1.0)
-        assertEquals(0.0, fromBeat(mix.inMs - 250.0, 60_000 / 122.0), 1.0)
-        assertEquals(122.0 / 120, mix.speed.toDouble(), 0.001)
-        assertTrue(mix.inMs >= 700 && mix.outMs + mix.lengthMs * mix.speed <= 200_000)
+    fun closeTemposPlayTogetherForEightBars() {
+        val mix = autoMix(song(120.0), song(126.0))!!
+        assertEquals(CustomMix.Preset.BLEND, mix.preset)
+        assertEquals(8, mix.bars)
+        assertEquals(1.05f, mix.speed, 0.001f)
+        assertEquals(0.0, offBar(mix.outMs, 120.0), 0.01)
+        assertEquals(0.0, offBar(mix.inMs, 126.0), 0.01)
+        assertEquals(1f, autoMix(song(170.0), song(85.0))!!.speed, 0.001f)
     }
 
     @Test
-    fun halfAndDoubleTempoFit() {
-        assertEquals(1f, planMix(song(170.0), song(85.0))!!.speed, 0.001f)
-        assertEquals(1f, planMix(song(85.0), song(170.0))!!.speed, 0.001f)
+    fun farTemposAreCutOnTheBar() {
+        val mix = autoMix(song(100.0), song(125.0))!!
+        assertEquals(CustomMix.Preset.SLAM, mix.preset)
+        assertEquals(1f, mix.speed)
+        assertEquals(0.0, offBar(mix.outMs + mix.lengthMs, 100.0), 0.01)
+        assertTrue(mix.outMs + mix.lengthMs <= 198_000)
+        // Nothing of the new song is lost: its first bar after the silence is the first thing heard.
+        assertEquals(250 + 1920.0, mix.inMs + mix.lengthMs, 0.01)
     }
 
     @Test
-    fun songsThatDoNotSuitGetNoMix() {
-        assertNull(planMix(song(100.0), song(120.0)))
-        assertNull(planMix(song(120.0), song(120.0, strength = 1.2)))
-    }
-
-    @Test
-    fun knowsWhichSongIsAhead() {
-        val mix = Mix(1000, 0, 8000, 1f, 500.0)
-        assertEquals(40.0, offBeat(mix, behind(mix, 2000, 1040)), 0.001)
-        assertEquals(-40.0, offBeat(mix, behind(mix, 2040, 1000)), 0.001)
-        assertEquals(40.0, offBeat(mix, behind(mix, 2000, 1540)), 0.001)
-    }
-
-    @Test
-    fun countsMixesThatKeptTime() {
-        assertEquals("2 of 3 stayed within 20 ms of the beat", summary(listOf(MixTime("a", 4), MixTime("b", 20), MixTime("c", 21))))
-    }
+    fun songsWithoutAClearBeatOnlyFade() = assertNull(autoMix(song(120.0), song(120.0, strength = 1.2)))
 
     @Test
     fun leavesOutSilence() {

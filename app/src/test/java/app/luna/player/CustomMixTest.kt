@@ -86,4 +86,11 @@ class CustomMixTest {
         val sound = joined(listOf(Sound(floatArrayOf(1f, 2f, 3f), 1000, 0.0), Sound(floatArrayOf(3f, 4f, 5f, 6f), 1000, 2.0)), 5)
         assertEquals(listOf(1f, 2f, 3f, 4f, 5f), sound.samples.toList())
     }
+
+    @Test
+    fun aDraggedSongLocksOntoABar() {
+        val beats = Beats(500.0, 250.0, 3.0)
+        assertEquals(10_250.0, beats.onBar(9_300.0), 0.001)
+        assertEquals(8_250.0, beats.onBar(9_200.0), 0.001)
+    }
 }

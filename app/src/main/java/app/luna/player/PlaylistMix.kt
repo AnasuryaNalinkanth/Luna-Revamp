@@ -12,7 +12,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -23,6 +23,10 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -44,8 +48,8 @@ data class PlaylistMix(val on: Boolean = false, val pairs: Map<String, Handover>
 @Serializable
 data class Handover(val style: Style = Style.AUTO, val seconds: Int = 6, val custom: CustomMix? = null) {
     enum class Style(val title: String, val about: String, val timed: Boolean = true) {
-        AUTO("Auto", "Lines up the beats, or fades when the songs don't match", timed = false),
-        CUSTOM("Custom", "Your own mix from the editor", timed = false),
+        AUTO("Auto", "Luna mixes them like a DJ, or fades when there's no clear beat", timed = false),
+        CUSTOM("Custom", "Line up the two songs yourself", timed = false),
         FADE("Fade", "One fades out while the other fades in"),
         OVERLAP("Overlap", "Both play at full volume together"),
         CUT_IN("Cut in", "The next song starts at full volume over the fading one"),
@@ -82,20 +86,24 @@ fun HandoverSheet(old: Song, new: Song, handover: Handover, onChange: (Handover)
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Night.card) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Text("${old.title} into ${new.title}", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium, maxLines = 2)
-            ActionRow(Icons.Rounded.GraphicEq, if (handover.custom == null) "Mix it yourself" else "Edit your custom mix", onEdit)
-            Handover.Style.entries.filter { it != Handover.Style.CUSTOM || handover.custom != null }.forEach { style ->
+            val rare = listOf(Handover.Style.OVERLAP, Handover.Style.CUT_IN, Handover.Style.FADE_IN)
+            var all by remember { mutableStateOf(handover.style in rare) }
+            Handover.Style.entries.filter { all || it !in rare }.forEach { style ->
                 val chosen = style == handover.style
+                val unmade = style == Handover.Style.CUSTOM && handover.custom == null
                 Row(
-                    Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton) { onChange(handover.copy(style = style)) }.padding(horizontal = 20.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton) { if (unmade) onEdit() else onChange(handover.copy(style = style)) }.padding(horizontal = 20.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(style.title, style = MaterialTheme.typography.bodyLarge, color = if (chosen) Night.lilac else Night.moon)
                         Text(style.about, style = MaterialTheme.typography.bodySmall, color = Night.quiet)
                     }
+                    if (style == Handover.Style.CUSTOM) DialogButton(if (unmade) "Create" else "Edit", onClick = onEdit)
                     if (chosen) Icon(Icons.Rounded.Check, null, tint = Night.lilac)
                 }
             }
+            if (!all) ActionRow(Icons.Rounded.ExpandMore, "More kinds of fade") { all = true }
             if (handover.style.timed) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                 Text("${handover.seconds} seconds", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
                 Slider(

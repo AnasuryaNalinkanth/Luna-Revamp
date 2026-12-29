@@ -146,6 +146,18 @@ fun CustomMix.fitted(old: Wave, new: Wave, beats: Pair<Int, Int> = beats(old, ne
     )
 }
 
+/** Songs were heard up to this much too early before version 8 of [Waves], with a little room for error. */
+private const val MISHEARD_MS = 120
+
+/**
+ * The same mix with both songs moved onto the beats now heard there. Anything but a small move would be a guess, so then
+ * nothing changes: without a beat to trust, when the tempos now ask for another speed, or when no beat is near.
+ */
+fun CustomMix.aligned(old: Wave, new: Wave): CustomMix {
+    if (outBeats(old).strength < STEADY || inBeats(new).strength < STEADY) return this
+    return fitted(old, new).takeIf { abs(it.speed - speed) < 0.02f && abs(it.outMs - outMs) < MISHEARD_MS && abs(it.inMs - inMs) < MISHEARD_MS } ?: this
+}
+
 /** This [beat] of whichever bar is nearest to [ms], among those from [from] to [to]. */
 internal fun Beats.onBar(ms: Double, beat: Int, from: Double, to: Double): Double {
     val start = firstMs + beat * periodMs

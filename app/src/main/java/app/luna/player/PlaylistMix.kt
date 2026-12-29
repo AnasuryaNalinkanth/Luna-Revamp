@@ -41,11 +41,21 @@ data class PlaylistMix(val on: Boolean = false, val pairs: Map<String, Handover>
     fun between(old: Song, new: Song) = pairs["${old.id}>${new.id}"] ?: Handover()
 
     fun with(old: Song, new: Song, handover: Handover) = copy(pairs = pairs + ("${old.id}>${new.id}" to handover))
+
+    /** Moves a mix made before [Handover.aligned] was kept onto the beat, once. */
+    fun aligned(old: Song, new: Song, heard: Pair<Wave, Wave>): PlaylistMix {
+        val handover = between(old, new)
+        if (!handover.misheard) return this
+        return with(old, new, handover.copy(custom = handover.custom?.aligned(heard.first, heard.second), aligned = true))
+    }
 }
 
 /** How one song gives way to the next. [custom] stays when another style is chosen, so going back to it loses nothing. */
 @Serializable
-data class Handover(val style: Style = Style.AUTO, val seconds: Int = 6, val custom: CustomMix? = null) {
+data class Handover(val style: Style = Style.AUTO, val seconds: Int = 6, val custom: CustomMix? = null, val aligned: Boolean = false) {
+    /** True for a mix saved while songs were heard too early. [aligned] is only ever saved as true, so older mixes lack it. */
+    val misheard get() = custom != null && !aligned
+
     enum class Style(val title: String, val about: String, val timed: Boolean = true) {
         AUTO("Auto", "Luna mixes them like a DJ, or fades when there's no clear beat", timed = false),
         CUSTOM("Custom", "Line up the two songs yourself", timed = false),

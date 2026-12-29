@@ -114,6 +114,12 @@ object Library {
 
     fun setMix(id: Long, mix: PlaylistMix) = change { db.update("playlists", values("mix" to lunaJson.encodeToString(mix)), "id = $id", null) }
 
+    /** Works on what is saved now, not on what a screen or the player last saw, so it never undoes a newer change. */
+    fun alignMix(id: Long, old: Song, new: Song, heard: Pair<Wave, Wave>) = change {
+        val mix = read("SELECT mix FROM playlists WHERE id = $id") { it.getString(0) }.firstOrNull()?.let { lunaJson.decodeFromString<PlaylistMix>(it) } ?: return@change
+        db.update("playlists", values("mix" to lunaJson.encodeToString(mix.aligned(old, new, heard))), "id = $id", null)
+    }
+
     fun deletePlaylist(id: Long) = change {
         imported(id)?.let { remember(it, removed = true) }
         db.delete("playlist_songs", "playlistId = $id", null)

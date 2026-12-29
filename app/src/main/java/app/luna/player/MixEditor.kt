@@ -76,7 +76,8 @@ fun MixEditorScreen(page: Page.MixEditor) {
     }
     val songs = (heard as? Loaded.Done)?.value?.songs
     val saved = playlist.mix.between(page.old, page.new)
-    val start = remember(songs) { songs?.let { (old, new) -> saved.custom ?: suggested(old, new) } }
+    val start = remember(songs) { songs?.let { (old, new) -> (if (saved.misheard) saved.custom?.aligned(old, new) else saved.custom) ?: suggested(old, new) } }
+    LaunchedEffect(songs) { if (songs != null && saved.misheard) Library.alignMix(playlist.id, page.old, page.new, songs) }
     when {
         heard is Loaded.Failed -> Column { BackBar(); LoadFailed(heard) }
         heard is Loaded.Loading -> Column {
@@ -88,7 +89,7 @@ fun MixEditorScreen(page: Page.MixEditor) {
         start == null -> Column { BackBar(); Message(Icons.Rounded.GraphicEq, "Too short to mix here", "One of these songs is too short for even two bars.") }
         else -> Editor(page, songs.first, songs.second, start, saved.style == Handover.Style.CUSTOM) { mix ->
             val seconds = (mix.lengthMs / 1000).roundToInt().coerceIn(1, 12)
-            Library.setMix(playlist.id, playlist.mix.with(page.old, page.new, Handover(Handover.Style.CUSTOM, seconds, mix)))
+            Library.setMix(playlist.id, playlist.mix.with(page.old, page.new, Handover(Handover.Style.CUSTOM, seconds, mix, aligned = true)))
             luna.back()
         }
     }

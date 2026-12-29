@@ -43,6 +43,21 @@ private class Effects(private val rate: Int) {
     }
 }
 
+/** Catches the [beat] frames before [from] and repeats them, quieter each time, until nothing is left at [to]. */
+private class Echo(private val beat: Int, private val from: Int, private val to: Int) {
+    private val kept = FloatArray(beat * 2)
+    private val soft = minOf(256, beat / 4) // frames to rise and fall over, because hard edges click
+
+    fun run(x: Float, frame: Int, side: Int): Float {
+        val slot = frame.mod(beat) * 2 + side
+        val into = frame - (from - beat)
+        if (into in 0 until beat) kept[slot] = x * (minOf(into, beat - into).toFloat() / soft).coerceAtMost(1f)
+        if (frame !in from until to) return 0f
+        kept[slot] *= 0.6f
+        return kept[slot] * (to - frame) / (to - from)
+    }
+}
+
 /** The usual second-order filter, with formulas from Robert Bristow-Johnson's Audio EQ Cookbook. */
 private class Biquad {
     private var b0 = 1f
@@ -90,20 +105,21 @@ private class Biquad {
 }
 
 /**
- * The mix as one piece of stereo sound. [old] holds [around] frames before the mix and then the mix, already at the
- * right speed. [new] holds the mix and then [around] frames after it. Both songs share one clock here, so their beats
+ * The mix as one piece of stereo sound. [old] holds [before] frames before the mix and then the mix, already at the
+ * right speed. [new] holds the mix and then [after] frames after it. Both songs share one clock here, so their beats
  * cannot drift apart, however busy the phone is when this plays.
  */
-internal fun render(old: ShortArray, new: ShortArray, around: Int, rate: Int, mix: CustomMix): ShortArray {
-    val total = new.size / 2 + around
-    val length = total - 2 * around
+internal fun render(old: ShortArray, new: ShortArray, before: Int, rate: Int, mix: CustomMix, after: Int = before): ShortArray {
+    val total = new.size / 2 + before
+    val length = total - before - after
     val sound = FloatArray(total * 2)
     val (oldEffects, newEffects) = Effects(rate) to Effects(rate)
+    val echo = if (mix.filter == CustomMix.Filter.ECHO) Echo((mix.beatMs * rate / 1000).roundToInt(), before + length / 2, before + length) else null
     var oldGain = 1f
     var newGain = 0f
     for (block in 0 until total step BLOCK) {
         if (Thread.interrupted()) throw InterruptedException()
-        val at = (block + BLOCK - around).toFloat() / length
+        val at = (block + BLOCK - before).toFloat() / length
         val now = at.coerceIn(0f, 1f)
         oldEffects.set(mix.eq.oldBass(now), mix.eq.oldTreble(now), mix.filter.old(now))
         newEffects.set(mix.eq.newBass(now), mix.eq.newTreble(now), mix.filter.new(now))
@@ -117,8 +133,8 @@ internal fun render(old: ShortArray, new: ShortArray, around: Int, rate: Int, mi
             newGain += newStep
             for (side in 0..1) {
                 val a = if (frame * 2 < old.size) oldEffects.run(old[frame * 2 + side] / 32768f, side) else 0f
-                val b = if (frame >= around) newEffects.run(new[(frame - around) * 2 + side] / 32768f, side) else 0f
-                sound[frame * 2 + side] = a * oldGain + b * newGain
+                val b = if (frame >= before) newEffects.run(new[(frame - before) * 2 + side] / 32768f, side) else 0f
+                sound[frame * 2 + side] = a * oldGain + b * newGain + (echo?.run(a * oldGain, frame, side) ?: 0f)
             }
         }
     }
@@ -176,6 +192,32 @@ internal fun stretch(sound: Stereo, speed: Float, rate: Int): ShortArray {
     return out.copyOf(size)
 }
 
+/** The old song from [JOIN_MS] before the clip starts until the mix ends, with its tempo changes. */
+internal fun paced(sound: Stereo, mix: CustomMix, rate: Int): ShortArray {
+    val parts = listOf(AROUND_MS to 1f) + mix.rampSpeeds.map { mix.beatMs * mix.speed to it } + (mix.lengthMs * mix.speed to mix.speed)
+    val out = ShortArray(((mix.leadMs + mix.lengthMs) * rate / 1000).roundToInt() * 2)
+    var from = JOIN_MS
+    var at = 0.0
+    parts.forEachIndexed { index, (length, speed) ->
+        fun frame(ms: Double) = (ms * sound.rate / 1000).roundToInt() * 2
+        val part = stretch(Stereo(sound.samples.copyOfRange(frame(from - JOIN_MS), minOf(frame(from + length + JOIN_MS), sound.samples.size)), sound.rate), speed, rate)
+        val start = ((at - JOIN_MS / speed) * rate / 1000).roundToInt()
+        val join = 2 * JOIN_MS / speed * rate / 1000 // each part fades into the next, because a hard edge clicks
+        for (frame in 0 until part.size / 2) {
+            val to = start + frame
+            if (to < 0 || to * 2 >= out.size) continue
+            val rise = if (index == 0) 1.0 else (frame / join).coerceAtMost(1.0)
+            val fall = if (index == parts.lastIndex) 1.0 else ((part.size / 2 - frame) / join).coerceAtMost(1.0)
+            for (side in 0..1) out[to * 2 + side] = (out[to * 2 + side] + part[frame * 2 + side] * rise * fall).coerceIn(-32768.0, 32767.0).toInt().toShort()
+        }
+        from += length
+        at += length / speed
+    }
+    return out
+}
+
+internal const val JOIN_MS = 8.0
+
 /**
  * Makes the clips for two songs. Reading and stretching them is the slow part, so the sound is kept until [close] and
  * trying another curve only mixes again. Not for the main thread, nor for two threads at once.
@@ -193,14 +235,11 @@ class MixBench(oldId: String, newId: String) : Closeable {
         val newKey = listOf(mix.inMs, mix.lengthMs)
         val new = newSound?.takeIf { it.first == newKey }?.second
             ?: new.value.stereo(mix.inMs, mix.lengthMs + AROUND_MS).also { newSound = newKey to it }
-        val around = (AROUND_MS * new.rate / 1000).roundToInt()
         val oldKey = listOf(mix.outMs, mix.lengthMs, mix.speed, new.rate)
         val old = oldSound?.takeIf { it.first == oldKey }?.second ?: run {
-            // The song up to the mix keeps its own speed, so it is stretched apart.
-            val before = stretch(old.value.stereo(mix.outMs - AROUND_MS, AROUND_MS), 1f, new.rate).copyOf(around * 2)
-            before + stretch(old.value.stereo(mix.outMs, mix.lengthMs * mix.speed), mix.speed, new.rate)
+            paced(old.value.stereo(mix.startsMs - JOIN_MS, mix.outMs - mix.startsMs + mix.lengthMs * mix.speed + 2 * JOIN_MS), mix, new.rate)
         }.also { oldSound = oldKey to it }
-        return MixClips.save(file, render(old, new.samples, around, new.rate, mix), new.rate)
+        return MixClips.save(file, render(old, new.samples, (mix.leadMs * new.rate / 1000).roundToInt(), new.rate, mix, (AROUND_MS * new.rate / 1000).roundToInt()), new.rate)
     }
 
     override fun close() {
@@ -211,7 +250,7 @@ class MixBench(oldId: String, newId: String) : Closeable {
 
 /** Finished clips. They can be made again, so they live in the cache and only the latest stay. */
 object MixClips {
-    private const val VERSION = 1 // raise it when the same mix should sound different
+    private const val VERSION = 2 // raise it when the same mix should sound different
     private const val KEEP = 20 // up to 10 MB each
     private lateinit var folder: File
 

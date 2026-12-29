@@ -1,55 +1,63 @@
 package app.luna.player
 
-import android.content.Context
-import android.net.Uri
-import android.util.Log
-import androidx.annotation.OptIn
-import androidx.core.content.edit
-import androidx.media3.common.util.UnstableApi
-import com.metrolist.innertubex.extraction.AudioQuality
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runInterruptible
-import kotlinx.serialization.Serializable
 import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 import kotlin.math.sqrt
 
-/** What a mix needs to know about a song: where its music starts and ends, and the beat there. Times are from the song's start. */
-@Serializable
-data class Edges(val startMs: Double, val endMs: Double, val head: Beats?, val tail: Beats?)
-
-/** At [outMs] of the old song, the new one comes in from [inMs]. The old one plays at [speed] so that their beats match. */
-data class Mix(val outMs: Long, val inMs: Long, val lengthMs: Long, val speed: Float, val beatMs: Double)
-
 internal const val STEADY = 1.5 // six songs scored 1.8 to 3.7 with a clear beat, and 1.2 without
-private const val MAX_STRETCH = 0.04 // more than this is heard as a change of speed
-private const val MIX_MS = 12_000 // the first seconds go to lining up the beats in silence
 
-/** Null when the two songs do not suit each other, and a plain crossfade is better. */
-fun planMix(old: Edges, new: Edges): Mix? {
-    val out = old.tail?.takeIf { it.strength >= STEADY } ?: return null
-    val into = new.head?.takeIf { it.strength >= STEADY } ?: return null
-    // A song at 85 also fits one at 170, with every second beat.
-    val speed = listOf(0.5, 1.0, 2.0).map { out.periodMs / (into.periodMs * it) }.minBy { abs(it - 1) }
-    if (abs(speed - 1) > MAX_STRETCH) return null
-    val beats = (MIX_MS / out.periodMs / 4).roundToInt().coerceAtLeast(1) * 4
-    val length = beats * out.periodMs
-    val outAt = out.firstMs + floor((old.endMs - length - out.firstMs) / out.periodMs) * out.periodMs
-    val inAt = into.firstMs + ceil((new.startMs - into.firstMs) / into.periodMs) * into.periodMs
-    if (outAt < length) return null
-    return Mix(outAt.roundToLong(), inAt.roundToLong(), (length / speed).toLong(), speed.toFloat(), maxOf(out.periodMs / speed, into.periodMs))
+/**
+ * What a DJ would do with these two. Close tempos play together for eight bars: the old song eases to the new tempo
+ * and the bass changes over halfway, because two basslines at once turn to mud. Tempos too far apart never play
+ * together: the old song echoes away and the new one starts on the next bar. Null without a clear beat, where only a fade works.
+ * shortcut: it can't hear singing or keys, so two voices or clashing keys may overlap; upgrade when songs have a key.
+ */
+fun autoMix(old: Wave, new: Wave): CustomMix? {
+    val (out, into) = old.beatsAt(old.endMs) to new.beatsAt(new.startMs)
+    if (out.strength < STEADY || into.strength < STEADY) return null
+    if (abs(stretchFor(out, into) - 1) <= MOST_STRETCH) return CustomMix.first(old, new)?.onPhrases(old, new)
+    val cut = CustomMix(0.0, 0.0, out.periodMs, 1f, 2).with(CustomMix.Preset.ECHO)
+    val outMs = out.onBar(old.endMs - cut.lengthMs - 2 * out.periodMs, 0, AROUND_MS, old.endMs - cut.lengthMs)
+    val starts = into.onBar(new.startMs, 0, new.startMs, new.lengthMs.toDouble())
+    return cut.copy(outMs = old.onPhrase(outMs, cut.lengthMs / 2), inMs = starts - cut.lengthMs / 2).takeIf { outMs + cut.lengthMs <= old.lengthMs }
 }
 
-/** How much longer the new song has been playing than the old one since the mix began. */
-internal fun behind(mix: Mix, oldAt: Long, newAt: Long) = (newAt - mix.inMs) - (oldAt - mix.outMs) / mix.speed.toDouble()
+/**
+ * Music changes every eight bars or so, and a mix sounds meant when it changes with it. This starts the mix where the
+ * old song changes, up to seven bars early, and has the new song get louder where the bass changes over.
+ */
+private fun CustomMix.onPhrases(old: Wave, new: Wave): CustomMix {
+    val half = lengthMs / 2
+    val bar = new.beatsAt(inMs).periodMs * 4
+    val into = (-bars / 2..bars / 2).map { inMs + it * bar to abs(it) }
+        .maxBy { (ms, moved) -> new.lift(ms + half, bar * 4) - moved * PER_BAR }.first
+    val mix = copy(outMs = old.onPhrase(outMs), inMs = into).fitted(old, new)
+    // Without bass in the new song there is nothing to swap to, and taking the old song's away would leave a hole.
+    val usual = level(new.bass, new.startMs, new.endMs)
+    val bass = level(new.bass, mix.inMs + mix.lengthMs / 2, mix.inMs + mix.lengthMs)
+    return if (bass < usual / 2) mix.with(CustomMix.Preset.FADE) else mix
+}
 
-/** The same, counted from the nearest beat: + when the old song is late, - when the new one is. */
-internal fun offBeat(mix: Mix, behind: Double) = (behind + mix.beatMs / 2).mod(mix.beatMs) - mix.beatMs / 2
+/** [ms] or up to seven bars earlier, so that the song changes [after] that. */
+private fun Wave.onPhrase(ms: Double, after: Double = 0.0): Double {
+    val bar = beatsAt(ms).periodMs * 4
+    return (0..7).map { ms - it * bar to it }.filter { it.first >= AROUND_MS }
+        .maxByOrNull { (at, moved) -> abs(lift(at + after, bar * 4)) - moved * PER_BAR }?.first ?: ms
+}
+
+/** How much louder a change has to be to be worth moving a bar for. */
+private const val PER_BAR = 0.01
+
+/** How much louder the song is just after [ms] than just before it, from -1 to 1. Starting and ending do not count as changes. */
+private fun Wave.lift(ms: Double, span: Double): Double {
+    val (from, to) = maxOf(ms - span, startMs) to minOf(ms + span, endMs)
+    if (ms - from < span / 4 || to - ms < span / 4) return 0.0
+    return listOf(bass, middle, treble).map { level(it, ms, to) - level(it, from, ms) }.average()
+}
+
+/** Average loudness from 0 to 1. Outside the song it is silent. */
+private fun level(part: ByteArray, fromMs: Double, toMs: Double): Double =
+    ((fromMs / Wave.COLUMN_MS).roundToInt() until (toMs / Wave.COLUMN_MS).roundToInt()).map { part.getOrElse(it) { 0 }.toInt() }.average() / 100
 
 /** Where the music starts and stops, leaving out silence and long fades: the first and last half second near normal loudness. */
 internal fun loudPart(sound: Sound): Pair<Double, Double> {
@@ -62,47 +70,4 @@ internal fun loudPart(sound: Sound): Pair<Double, Double> {
     val enough = loud.sorted().getOrElse(loud.size / 2) { 0.0 } * 0.3
     val first = loud.indexOfFirst { it >= enough }.coerceAtLeast(0)
     return sound.startMs + first * 500.0 to sound.startMs + (loud.indexOfLast { it >= enough } + 1) * 500.0
-}
-
-/** Listens to each song once, one at a time, and remembers what it heard. */
-@OptIn(UnstableApi::class)
-class Listener(context: Context, private val scope: CoroutineScope) {
-    private val heard = context.getSharedPreferences("edges", Context.MODE_PRIVATE)
-    private val failed = mutableSetOf<String>()
-    private var listening = false
-
-    // The smallest version is enough to find beats in, and spares mobile data.
-    private val source = songSource(AudioQuality.LOW)
-
-    /** What is known of this song. When that is nothing yet, starts listening and returns null. */
-    fun edges(id: String): Edges? {
-        val uri = songUri(id)
-        val key = uri.schemeSpecificPart // a fixed song plays another version, with its own beats
-        heard.getString(key, null)?.let { json -> runCatching { return lunaJson.decodeFromString<Edges>(json) } }
-        if (listening || key in failed) return null
-        listening = true
-        scope.launch {
-            try {
-                val edges = runInterruptible(Dispatchers.IO) { listen(uri) }
-                heard.edit { putString(key, lunaJson.encodeToString(edges)) }
-            } catch (e: Exception) {
-                failed += key // tried again the next time Luna starts
-                Log.w("LunaMix", "Could not listen to $key: ${e.message}")
-            } finally {
-                listening = false
-            }
-        }
-        return null
-    }
-
-    private fun listen(uri: Uri) = SoundReader(source, uri).use { song ->
-        val head = song.read(0, STRETCH_MS)
-        val tail = song.read(song.lengthMs - STRETCH_MS, STRETCH_MS)
-        fun beats(sound: Sound) = findBeats(sound.samples, sound.rate)?.let { it.copy(firstMs = it.firstMs + sound.startMs) }
-        Edges(loudPart(head).first, loudPart(tail).second, beats(head), beats(tail))
-    }
-
-    private companion object {
-        const val STRETCH_MS = 35_000L
-    }
 }

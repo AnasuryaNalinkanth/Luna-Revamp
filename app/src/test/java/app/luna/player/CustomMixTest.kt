@@ -38,7 +38,7 @@ class CustomMixTest {
             assertEquals(0.0, off(mix.outMs, 250.0, 500.0), 0.01)
             assertEquals(0.0, off(mix.inMs, 250.0, 480.0), 0.01)
             assertTrue("$mix", mix.outMs >= AROUND_MS && mix.outMs + mix.lengthMs * mix.speed <= 200_000)
-            assertTrue("$mix", mix.inMs >= 0 && mix.inMs + mix.lengthMs + AROUND_MS <= 200_000)
+            assertTrue("$mix", mix.inMs >= -mix.lengthMs / 2 && mix.inMs + mix.lengthMs + AROUND_MS <= 200_000)
         }
     }
 
@@ -85,5 +85,37 @@ class CustomMixTest {
     fun partsOfASongJoinWhereTheyStarted() {
         val sound = joined(listOf(Sound(floatArrayOf(1f, 2f, 3f), 1000, 0.0), Sound(floatArrayOf(3f, 4f, 5f, 6f), 1000, 2.0)), 5)
         assertEquals(listOf(1f, 2f, 3f, 4f, 5f), sound.samples.toList())
+    }
+
+    @Test
+    fun aDraggedSongLocksOntoABar() {
+        val (old, new) = song(120.0) to song(125.0)
+        val start = CustomMix.first(old, new)!!
+        for (pull in -40_000..40_000 step 777) {
+            val mix = start.copy(outMs = start.outMs + pull, inMs = start.inMs + pull).fitted(old, new, 0 to 0)
+            assertEquals(0.0, off(mix.outMs, 250.0, 2000.0), 0.01)
+            assertEquals(0.0, off(mix.inMs, 250.0, 1920.0), 0.01)
+        }
+    }
+
+    @Test
+    fun songsThatNeverOverlapMeetOnABar() {
+        val (old, new) = song(100.0) to song(125.0)
+        for (preset in listOf(CustomMix.Preset.ECHO, CustomMix.Preset.SLAM)) for (bars in CustomMix.LENGTHS) {
+            val before = CustomMix.first(old, new)!!
+            val mix = before.with(preset).copy(bars = bars, inMs = 5000.0).fitted(old, new, before.beats(old, new))
+            assertEquals(0.0, off(mix.outMs + mix.entryMs, 250.0, 2400.0), 0.01)
+            assertEquals(0.0, off(mix.inMs + mix.entryMs, 250.0, 1920.0), 0.01)
+            assertNull(mix.warning(old, new))
+        }
+        val auto = autoMix(old, new)!!
+        assertEquals(auto.inMs, auto.fitted(old, new).inMs, 0.01)
+    }
+
+    @Test
+    fun aSongMovedByABeatStaysThatWay() {
+        val (old, new) = song(120.0) to song(125.0)
+        val moved = CustomMix.first(old, new)!!.run { copy(outMs = outMs - 500) }.fitted(old, new)
+        for (bars in CustomMix.LENGTHS) assertEquals(1500.0, (moved.copy(bars = bars).fitted(old, new).outMs - 250).mod(2000.0), 0.01)
     }
 }

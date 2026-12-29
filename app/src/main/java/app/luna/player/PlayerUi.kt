@@ -55,7 +55,7 @@ class PlayerUi(val player: Player) {
         player.play()
     }
 
-    /** Plays the last half minute of a song, to hear how it goes into the next one. */
+    /** Plays the last minute of a song, to hear how it goes into the next one. */
     fun playEnd(songs: List<Song>, index: Int, playlist: Long) {
         play(songs, index, playlist)
         player.addListener(object : Player.Listener {
@@ -63,7 +63,7 @@ class PlayerUi(val player: Player) {
                 val chosen = player.currentMediaItem?.mediaId == songs[index].id
                 if (chosen && player.duration == C.TIME_UNSET) return // not known until the song has loaded
                 player.removeListener(this)
-                if (chosen) player.seekTo((player.duration - 30_000).coerceAtLeast(0))
+                if (chosen) player.seekTo((player.duration - 60_000).coerceAtLeast(0))
             }
         })
     }

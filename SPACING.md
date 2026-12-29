@@ -60,8 +60,6 @@ Something inside a card is less round than the card, by the card's padding: 20 -
 
 Write `// off grid:` and the reason on the line, or the line above, and the test lets it through. An outline 3 dp thick is a good reason. "It looked better" means the rule is wrong, so change it here and in `Theme.kt` instead, for every screen.
 
-`MixEditor.kt` and `PlaylistMix.kt` don't follow this yet. They are being rebuilt, and should be taken off the test's list when they do.
-
 ## Before you call a screen done
 
 1. Does everything start 20 from the left and end 20 from the right?

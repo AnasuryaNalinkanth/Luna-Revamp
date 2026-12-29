@@ -16,6 +16,13 @@ class CrossfadeTest {
     }
 
     @Test
+    fun aFadeEndsWhereTheMusicDoes() {
+        assertEquals(198_300, musicEnd(198_300.0, 200_000))
+        assertEquals(190_000, musicEnd(170_000.0, 200_000))
+        assertEquals(200_000, musicEnd(200_400.0, 200_000))
+    }
+
+    @Test
     fun shortSongsGetShorterBlends() {
         assertEquals(12_000, fadeFor(12, 200_000))
         assertEquals(7_000, fadeFor(12, 21_000))

@@ -73,4 +73,32 @@ class RenderTest {
         assertTrue(sound.maxOf { abs(it.toInt()) } <= 32600)
         assertEquals(0.95 / sqrt(2.0), level(sound, 1.0, 1.0), 0.01)
     }
+
+    @Test
+    fun theTempoEasesInAndTheMixStaysOnTheBeat() {
+        // The old song beats every 600 ms and has to reach 560 ms.
+        val mix = CustomMix(12_000.0, 0.0, 560.0, 600f / 560, 4)
+        assertEquals(8, mix.rampSpeeds.size)
+        assertTrue(mix.rampSpeeds.zipWithNext().all { (a, b) -> b > a } && mix.rampSpeeds.last() < mix.speed)
+        val from = mix.startsMs - JOIN_MS
+        val whole = clicks(600.0, 30.0)
+        val sound = Stereo(whole.copyOfRange((from * rate / 1000).toInt() * 2, whole.size), rate)
+        val out = paced(sound, mix, rate)
+        assertEquals((mix.leadMs + mix.lengthMs) * rate / 1000, out.size / 2.0, 1.0)
+        val beats = starts(out).filter { it > mix.leadMs - 100 }
+        assertTrue("${beats.size}", beats.size in 15..17)
+        beats.forEachIndexed { i, at -> assertEquals(mix.leadMs + i * 560, at, 14.0) }
+        assertTrue(CustomMix(12_000.0, 0.0, 560.0, 1f).rampSpeeds.isEmpty())
+    }
+
+    @Test
+    fun theLastBeatEchoesAwayOnTheBeat() {
+        val mix = CustomMix(0.0, 0.0, 500.0, 1f, 2).with(CustomMix.Preset.ECHO)
+        val sound = render(clicks(500.0, 7.0), ShortArray(7 * rate * 2), around, rate, mix)
+        val echoes = starts(ShortArray(sound.size) { (sound[it] * 6).coerceIn(-32768, 32767).toShort() }).filter { it > 4_900 }
+        assertEquals(listOf(5000.0, 5500.0, 6000.0), echoes.take(3).map { Math.round(it / 100) * 100.0 })
+        val loud = (0..3).map { level(sound, 5.0 + it / 2.0, 0.1) }
+        assertTrue("$loud", loud.zipWithNext().all { (a, b) -> b < a * 0.7 } && loud[0] > 0.02)
+        assertEquals(0.0, level(sound, 7.0, 1.0), 0.0001)
+    }
 }

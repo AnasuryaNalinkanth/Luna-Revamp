@@ -6,14 +6,12 @@ import java.io.File
 
 /** Keeps SPACING.md true: gaps, padding and corners come from Space and Corner, never from a loose number. */
 class SpacingTest {
-    // shortcut: being rebuilt on the dj-mix branch. Take each off once it follows SPACING.md.
-    private val notYet = setOf("MixEditor.kt", "PlaylistMix.kt")
     private val spacing = Regex("""\b(padding|PaddingValues|spacedBy|RoundedCornerShape|Spacer)\(""")
     private val loose = Regex("""(?<![\w.])[1-9]\d*(\.\d+)?\.dp""")
 
     @Test
     fun `no loose numbers in gaps, padding or corners`() {
-        val found = File("src/main/java").walk().filter { it.extension == "kt" && it.name !in notYet }.flatMap { file ->
+        val found = File("src/main/java").walk().filter { it.extension == "kt" }.flatMap { file ->
             val lines = file.readLines()
             val text = lines.joinToString("\n")
             spacing.findAll(text).filter { loose.containsMatchIn(inside(text, it.range.last)) }.mapNotNull {

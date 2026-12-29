@@ -30,7 +30,6 @@ class LunaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Settings.init(this)
-        MixTiming.init(this)
         Waves.init(this)
         MixClips.init(this)
         AiArtists.init(this)

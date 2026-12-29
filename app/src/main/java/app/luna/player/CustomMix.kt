@@ -17,6 +17,22 @@ data class CustomMix(
 ) {
     val lengthMs get() = bars * 4 * beatMs
 
+    /** How far into the mix the new song can first be heard. That moment has to be on a bar, even when the tempos differ. */
+    val entryMs get() = when (volume) { Volume.SWITCH -> lengthMs / 2; Volume.DROP -> lengthMs; else -> 0.0 }
+
+    /** Before the mix, the old song goes to its new [speed] a beat at a time, so the change is not heard as a jump. */
+    val rampSpeeds: List<Float> get() {
+        if (abs(speed - 1) < 0.003f) return emptyList()
+        val steps = ((outMs - AROUND_MS) / (beatMs * speed)).toInt().coerceIn(0, RAMP_BEATS)
+        return List(steps) { 1 + (speed - 1) * (it + 0.5f) / steps }
+    }
+
+    /** Where in the old song the clip starts. */
+    val startsMs get() = outMs - rampSpeeds.size * beatMs * speed - AROUND_MS
+
+    /** How far into the clip the mix starts. */
+    val leadMs get() = AROUND_MS + rampSpeeds.sumOf { beatMs * speed / it }
+
     /** How loud each song is, from 0 to 1, for progress through the mix from 0 to 1. */
     enum class Volume(val title: String, val old: (Float) -> Float, val new: (Float) -> Float) {
         FADE("Fade", ::fadeOut, ::fadeIn),
@@ -51,16 +67,18 @@ data class CustomMix(
         THIN_IN("Fill in", new = { 1 - it }),
         MUFFLE_BOTH("Underwater", { -it }, { it - 1 }),
         SWEEP("Sweep", { it }, { it - 1 }),
+        ECHO("Echo out"), // not a knob: [render] repeats the old song's beat before halfway, quieter each time
     }
 
     /** A volume, EQ and filter that go well together. Never saved: a mix matches one or it is your own. */
-    enum class Preset(val title: String, val volume: Volume, val eq: Eq, val filter: Filter) {
-        FADE("Fade", Volume.FADE, Eq.NONE, Filter.NONE),
-        BLEND("Blend", Volume.MEET, Eq.BASS_CENTRE, Filter.NONE),
-        RISE("Rise", Volume.FADE_IN, Eq.BASS_END, Filter.THIN_OUT),
-        MELT("Melt", Volume.FADE, Eq.BASS_SLOW, Filter.MUFFLE_OUT),
-        WAVE("Wave", Volume.MEET, Eq.NONE, Filter.SWEEP),
-        SLAM("Slam", Volume.DROP, Eq.NONE, Filter.THIN_OUT),
+    enum class Preset(val title: String, val about: String, val volume: Volume, val eq: Eq, val filter: Filter) {
+        FADE("Fade", "One song fades out while the other fades in.", Volume.FADE, Eq.NONE, Filter.NONE),
+        BLEND("Blend", "Both play together, and the bass changes over halfway.", Volume.MEET, Eq.BASS_CENTRE, Filter.NONE),
+        RISE("Rise", "The first song gets thinner while the next one builds up under it.", Volume.FADE_IN, Eq.BASS_END, Filter.THIN_OUT),
+        MELT("Melt", "The first song gets muffled and sinks away.", Volume.FADE, Eq.BASS_SLOW, Filter.MUFFLE_OUT),
+        WAVE("Wave", "One song sweeps up and out as the next one sweeps in.", Volume.MEET, Eq.NONE, Filter.SWEEP),
+        SLAM("Slam", "The first song thins out, then the next one drops in at full volume.", Volume.DROP, Eq.NONE, Filter.THIN_OUT),
+        ECHO("Echo", "The first song stops halfway and its last beat echoes away under the next one.", Volume.SWITCH, Eq.NONE, Filter.ECHO),
     }
 
     val preset get() = Preset.entries.find { it.volume == volume && it.eq == eq && it.filter == filter }
@@ -84,33 +102,53 @@ data class CustomMix(
 /** The clip a mix plays from also holds a little of each song alone, so that joining and leaving it has room for error. */
 internal const val AROUND_MS = 3000.0
 
-/** Beyond this, two tempos are left apart, because the old song would sound wrong before it lined up. */
-private const val MOST_STRETCH = 0.12
+private const val RAMP_BEATS = 8
 
-/** The speed of the old song and the beat both then have. A song at 85 also fits one at 170. */
+/** Beyond this, two tempos are left apart, because the old song would sound wrong before it lined up. */
+internal const val MOST_STRETCH = 0.1 // 1,557 real DJ mixes kept to this 94.5% of the time (Kim et al., ISMIR 2020)
+
+/** How fast the old song would have to play to share a beat. A song at 85 also fits one at 170. */
+internal fun stretchFor(old: Beats, new: Beats) = listOf(0.5, 1.0, 2.0).map { old.periodMs / (new.periodMs * it) }.minBy { abs(it - 1) }
+
+/** The speed of the old song and the beat both then have. */
 internal fun match(old: Beats, new: Beats): Pair<Float, Double> {
     if (old.strength < STEADY || new.strength < STEADY) return 1f to (if (old.strength > new.strength) old else new).periodMs
-    val speed = listOf(0.5, 1.0, 2.0).map { old.periodMs / (new.periodMs * it) }.minBy { abs(it - 1) }
+    val speed = stretchFor(old, new)
     return if (abs(speed - 1) > MOST_STRETCH) 1f to old.periodMs else speed.toFloat() to old.periodMs / speed
 }
 
 fun CustomMix.fits(old: Wave, new: Wave) = lengthMs * speed + AROUND_MS + 2000 < old.lengthMs && lengthMs + AROUND_MS + 2000 < new.lengthMs
 
-/** The nearest place where both songs start on a beat and the whole mix is inside them. */
-fun CustomMix.fitted(old: Wave, new: Wave): CustomMix {
+/** Which beat of the bar this is, from 0 to 3. */
+internal fun Beats.beatOf(ms: Double) = ((ms - firstMs) / periodMs).roundToInt().mod(4)
+
+/** The beats of their bars that both songs come together on. */
+fun CustomMix.beats(old: Wave, new: Wave) = old.beatsAt(outMs).beatOf(outMs) to new.beatsAt(inMs).beatOf(inMs + entryMs)
+
+/**
+ * The nearest place where the whole mix is inside both songs and they come together on these [beats]. Those are the first
+ * of their bars, unless the listener moved a song by beats because Luna guessed its bars wrong. The new song may start after the mix does.
+ */
+fun CustomMix.fitted(old: Wave, new: Wave, beats: Pair<Int, Int> = beats(old, new)): CustomMix {
     fun lastOut(mix: CustomMix) = old.lengthMs - mix.lengthMs * mix.speed
     fun lastIn(mix: CustomMix) = new.lengthMs - mix.lengthMs - AROUND_MS
     val out = old.beatsAt(outMs.coerceIn(AROUND_MS, maxOf(AROUND_MS, lastOut(this))))
-    val into = new.beatsAt(inMs.coerceIn(0.0, maxOf(0.0, lastIn(this))))
+    val into = new.beatsAt(inMs.coerceIn(-maxOf(lengthMs / 2, entryMs), maxOf(0.0, lastIn(this))))
     val (speed, beatMs) = match(out, into)
     val mix = copy(speed = speed, beatMs = beatMs)
-    return mix.copy(outMs = onBeat(outMs, out, AROUND_MS, lastOut(mix)), inMs = onBeat(inMs, into, 0.0, lastIn(mix)))
+    return mix.copy(
+        outMs = out.onBar(outMs, beats.first, AROUND_MS, lastOut(mix)),
+        inMs = into.onBar(inMs + mix.entryMs, beats.second, minOf(0.0, mix.entryMs - mix.lengthMs / 2), lastIn(mix) + mix.entryMs) - mix.entryMs,
+    )
 }
 
-private fun onBeat(ms: Double, beats: Beats, from: Double, to: Double): Double {
-    val first = ceil((from - beats.firstMs) / beats.periodMs).toInt()
-    val last = floor((to - beats.firstMs) / beats.periodMs).toInt()
-    return beats.firstMs + ((ms - beats.firstMs) / beats.periodMs).roundToInt().coerceIn(first, maxOf(first, last)) * beats.periodMs
+/** This [beat] of whichever bar is nearest to [ms], among those from [from] to [to]. */
+internal fun Beats.onBar(ms: Double, beat: Int, from: Double, to: Double): Double {
+    val start = firstMs + beat * periodMs
+    val bar = periodMs * 4
+    val first = ceil((from - start) / bar - 1e-6).toInt() // the margin keeps rounding from losing a bar that just fits
+    val last = floor((to - start) / bar + 1e-6).toInt()
+    return start + ((ms - start) / bar).roundToInt().coerceIn(first, maxOf(first, last)) * bar
 }
 
 /** What the listener should know before choosing this place, or null when the songs suit each other. */
@@ -119,7 +157,8 @@ fun CustomMix.warning(old: Wave, new: Wave): String? {
     val change = ((speed - 1) * 100).roundToInt()
     return when {
         out.strength < STEADY || into.strength < STEADY -> "Luna isn't sure of the beat here, so line the songs up by ear."
-        speed == 1f && match(out, into).second != into.periodMs && listOf(0.5, 1.0, 2.0).none { abs(out.periodMs / (into.periodMs * it) - 1) < 0.001 } ->
+        entryMs > 0 -> null // they are never heard together
+        abs(stretchFor(out, into) - 1) > MOST_STRETCH ->
             "${out.bpm.roundToInt()} and ${into.bpm.roundToInt()} BPM are too far apart to line up. A short mix hides it best."
         abs(change) > 4 -> "The first song plays ${abs(change)}% ${if (change > 0) "faster" else "slower"} during the mix to match the beat."
         else -> null

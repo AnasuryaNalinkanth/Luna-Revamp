@@ -1,7 +1,9 @@
 package app.luna.player
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import androidx.media3.session.MediaButtonReceiver
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -27,6 +29,7 @@ import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -69,7 +72,7 @@ class PlaybackService : MediaSessionService() {
         // Each retry can take 10 seconds, which is only silence when there is no internet to retry on.
         val retries = object : DefaultLoadErrorHandlingPolicy() {
             override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo) =
-                loadErrorInfo.exception.let { if (hasInternet() && !isRefusal(it) && !needsAccount(it)) super.getRetryDelayMsFor(loadErrorInfo) else C.TIME_UNSET }
+                loadErrorInfo.exception.let { if (hasInternet() && !isRefusal(it) && !needsAccount(it) && !isChanged(it)) super.getRetryDelayMsFor(loadErrorInfo) else C.TIME_UNSET }
         }
         val sources = ProgressiveMediaSource.Factory(songSource()).setLoadErrorHandlingPolicy(retries)
         player = ExoPlayer.Builder(this, sources)
@@ -90,7 +93,7 @@ class PlaybackService : MediaSessionService() {
         scope.launch { crossfade.run() }
         scope.launch { Settings.now.map { it.checkAudio }.distinctUntilChanged().collectLatest { if (it) crossfade.record() } }
 
-        queueFile = QueueFile(File(filesDir, "queue.json"))
+        queueFile = QueueFile.of(this)
         queueFile.load()?.let {
             player.setMediaItems(it.songs.mapIndexed { i, song -> song.toMediaItem().from(it.playlists.getOrNull(i)).suggested(it.suggested.getOrElse(i) { false }) }, it.index, it.positionMs)
             player.repeatMode = it.repeatMode
@@ -115,10 +118,13 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayerError(error: PlaybackException) {
                 // A song the listener picked shows its error. Otherwise the music carries on with what is on the phone.
                 val refused = isRefusal(error)
+                val changed = isChanged(error)
                 val noConnection = isConnectionFailure(error) || !hasInternet()
                 if (refused) BrokenSongs.clearFailed()
-                else if (!noConnection) player.currentMediaItem?.let { BrokenSongs.markFailed(it.mediaId, error.cause?.message ?: error.errorCodeName) }
+                else if (!noConnection && !changed) player.currentMediaItem?.let { BrokenSongs.markFailed(it.mediaId, error.cause?.message ?: error.errorCodeName) }
                 failuresInARow++
+                // Starting over from here plays the file YouTube has now. If that keeps happening, something else is wrong.
+                if (changed && failuresInARow < BrokenSongs.MAX_SKIPS) return player.prepare()
                 resumeUntil = if (hasInternet()) 0 else SystemClock.elapsedRealtime() + 60_000
                 if (justChosen || !player.playWhenReady) return
                 when {
@@ -238,7 +244,16 @@ class PlaybackService : MediaSessionService() {
     private fun hasInternet() = getSystemService(ConnectivityManager::class.java)
         .run { getNetworkCapabilities(activeNetwork) }?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
 
+    /** Headphones can start Luna before the downloads have been read. */
     private fun playNextDownloaded() {
+        val stuck = player.currentMediaItem?.mediaId
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            Downloads.ready()
+            if (player.currentMediaItem?.mediaId == stuck && player.playerError != null) seekToNextDownloaded()
+        }
+    }
+
+    private fun seekToNextDownloaded() {
         val songs = downloaded()
         val ids = songs.map { it.id }.toSet()
         fun next() = nextDownloaded(queuedIds(), player.currentMediaItemIndex, ids)
@@ -254,7 +269,7 @@ class PlaybackService : MediaSessionService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
         ): ListenableFuture<MutableList<MediaItem>> =
-            Futures.immediateFuture(mediaItems.mapTo(mutableListOf()) { it.buildUpon().setUri(songUri(it.mediaId)).build() })
+            Futures.immediateFuture(mediaItems.mapTo(mutableListOf()) { it.withAddress() })
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
@@ -274,6 +289,15 @@ class PlaybackService : MediaSessionService() {
         player.release()
         super.onDestroy()
     }
+}
+
+/**
+ * Play on headphones or in a car starts Luna again after it was closed, and [PlaybackService] brings back the queue. Only
+ * with something in it, because Android crashes a service that was started to play and doesn't.
+ */
+@OptIn(UnstableApi::class)
+class PlayButtonReceiver : MediaButtonReceiver() {
+    override fun shouldStartForegroundService(context: Context, intent: Intent) = QueueFile.of(context).load() != null
 }
 
 /** The first song after [current] that can play without internet. */

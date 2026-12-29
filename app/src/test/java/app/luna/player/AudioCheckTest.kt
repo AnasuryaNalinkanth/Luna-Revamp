@@ -15,16 +15,16 @@ class AudioCheckTest {
 
     private fun tone(hz: Double, seconds: Double, loud: Double) = ShortArray((seconds * rate).toInt() * 2) { (sin(2 * PI * hz * (it / 2) / rate) * loud * 32767).toInt().toShort() }
 
-    /** The clip starts 3 s in and the mix 6 s in, lasting 4 s. The main player comes back at 11 s. */
+    /** The clip starts 3 s in and the mix 9 s in, lasting 4 s. The main player comes back at 11 s. */
     private fun change(late: Int = 0, back: Int = 0, silentFrom: Int = 0, silentMs: Int = 0) = Change(0, songs.first, songs.second, mix, (0..14_000 step 10).map { ms ->
         val clip = ms - 3000 + late
-        val new = ms >= 6100
+        val new = ms >= 9100
         val swapped = ((ms - 4000) / 40f).coerceIn(0f, 1f)
         val returned = ((ms - 11_000) / 40f).coerceIn(0f, 1f)
         val quiet = ms in silentFrom until silentFrom + silentMs
         Moment(
             // Positions come in whole milliseconds that wobble a little.
-            1234 + ms, new, if (new) 5000 + (ms - 6000) + late + back + ms / 10 % 3 else 54_000 + ms, if (ms < 5000) 1 - swapped else returned,
+            1234 + ms, new, if (new) 5000 + (ms - 9000) + late + back + ms / 10 % 3 else 51_000 + ms, if (ms < 5000) 1 - swapped else returned,
             if (ms < 3000 || returned == 1f) -1 else if (quiet) silentFrom - 3000 else clip, if (quiet) 1f else swapped - returned,
         )
     })
@@ -32,7 +32,7 @@ class AudioCheckTest {
     private fun check(change: Change, clip: ShortArray = tone(440.0, 11.0, 0.5)): List<Finding> {
         val song = tone(440.0, 14.2, 0.5)
         val pieces = pieces(change)
-        val sounds = mapOf(Piece.Source.OLD to Placed(Stereo(song, rate), 54_000.0), Piece.Source.MIX to Placed(Stereo(clip, rate), 0.0), Piece.Source.NEW to Placed(Stereo(song, rate), 5_000.0))
+        val sounds = mapOf(Piece.Source.OLD to Placed(Stereo(song, rate), 51_000.0), Piece.Source.MIX to Placed(Stereo(clip, rate), 0.0), Piece.Source.NEW to Placed(Stereo(song, rate), 5_000.0))
         return joins(change) + faults(change, pieces, heard(change, pieces, sounds, rate), rate, sounds)
     }
 
@@ -115,5 +115,14 @@ class AudioCheckTest {
         }
         for (late in listOf(0.0, 12.0, 36.0, 60.0, 130.0, -90.0)) assertEquals(late, apart(drums(200.0), drums(200.0 + late), rate, 500.0)!!, 8.0)
         assertNull(apart(tone(440.0, 16.0, 0.5), tone(300.0, 16.0, 0.5), rate, 500.0))
+    }
+
+    @Test
+    fun momentsNobodyNotedAreNotSilence() {
+        val whole = change()
+        // The player's own clock is a little behind after such a moment.
+        val moments = whole.moments.filterNot { it.ms - 1234 in 7000..7900 }.map { if (it.ms - 1234 > 7900 && it.helper >= 0) Moment(it.ms, it.new, it.main, it.mainVolume, it.helper - 40, it.helperVolume) else it }
+        val found = check(Change(0, whole.old, whole.new, whole.mix, moments))
+        assertEquals(emptyList<Finding.Kind>(), found.map { it.kind }.filter { it == Finding.Kind.SILENCE })
     }
 }

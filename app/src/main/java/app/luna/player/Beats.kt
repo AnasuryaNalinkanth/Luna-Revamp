@@ -102,8 +102,11 @@ private const val ENOUGH = 4 // stretches, so at least two that share no sound
  * and beats that only seemed to be there don't carry on from one stretch into the next. So where [ENOUGH] in a row fit
  * one another, the beat is real, even if it is soft. In a song with such a beat one stretch less will do, if it is a
  * strong one, because a band loses the beat for a moment at a break. The rest get a strength of 0.
+ *
+ * [barStarts] says how likely a bar starts at each moment of a stretch, see [Hearing.barStarts]. It only picks the first
+ * beat of the bar. Where the beats are stays up to the drums, which are more exact.
  */
-fun settle(heard: List<Stretch>, stepMs: Double): List<Beats> {
+fun settle(heard: List<Stretch>, stepMs: Double, barStarts: (Int) -> FloatArray? = { null }): List<Beats> {
     val firsts = heard.mapIndexed { i, it -> i * stepMs + it.beats.firstMs }
     // Half beats from the first beat of one stretch to that of the next. A band's tempo drifts, so this goes by the
     // middle of what both heard. Counted from their first beats, they would seem to disagree.
@@ -129,9 +132,12 @@ fun settle(heard: List<Stretch>, stepMs: Double): List<Beats> {
         if (abs(on - off) <= 0.2) continue
         val enough = run.count() >= ENOUGH
         if (!enough && (run.count() < ENOUGH - 1 || strength < 1 || (run.first until run.last).any { off(it) > 0.08 })) continue
-        // Most music has its kick drum on the first beat of a bar and a snare, without bass, on the second.
-        val bass = together { it.bass }
-        val bar = ((if (on >= off) 0 else 1) until HALVES step 2).maxBy { bass[it] }
+        val asked = run.filter { (it - run.first) % ((run.count() + ASKED - 1) / ASKED) == 0 }.mapNotNull { i -> barStarts(i)?.let { i to it } }
+        // Without that, most music has its kick drum on the first beat of a bar and a snare, without bass, on the second.
+        val first = if (asked.isEmpty()) together { it.bass } else DoubleArray(HALVES) { half ->
+            asked.sumOf { (i, starts) -> heard[i].beats.at((half - at[i - run.first]).mod(HALVES), starts) }
+        }
+        val bar = ((if (on >= off) 0 else 1) until HALVES step 2).maxBy { first[it] }
         for (i in run) {
             val period = heard[i].beats.periodMs
             val beats = Beats(period, firsts[i] + (bar - at[i - run.first]).mod(HALVES) * period / 2, strength)
@@ -141,6 +147,15 @@ fun settle(heard: List<Stretch>, stepMs: Double): List<Beats> {
     if (settled.any { it.strength > 0 }) short.forEach { (i, beats) -> settled[i] = beats }
     return settled
 }
+
+private const val ASKED = 4 // stretches at most, evenly spread. More of them didn't find more bars
+
+/** How likely bars start on this [half] beat of them, going by the best moment within 60 ms of each. */
+private fun Beats.at(half: Int, starts: FloatArray): Double =
+    generateSequence(firstMs + half * periodMs / 2) { it + HALVES * periodMs / 2 }.map { ((it - HEARD_LATE_MS) / Hearing.BAR_FRAME_MS).roundToInt() }
+        .takeWhile { it < starts.size }.map { at -> (at - 3..at + 3).maxOf { starts.getOrElse(it) { Float.NaN } }.toDouble() }.filterNot { it.isNaN() }.average()
+
+private const val HEARD_LATE_MS = 20 // how much later than the model [findBeats] puts a beat
 
 /**
  * The beat every [Wave.SPOT_MS] through a song of [lengthMs], from what [settle] made of its stretches. A band's tempo
@@ -296,7 +311,7 @@ private const val TURN = 8192
 private val COS = FloatArray(TURN) { cos(2 * PI * it / TURN).toFloat() }
 
 /** In place, for sizes that are a power of two, up to [TURN]. */
-private fun fft(re: FloatArray, im: FloatArray) {
+internal fun fft(re: FloatArray, im: FloatArray) {
     val n = re.size
     var j = 0
     for (i in 1 until n) {

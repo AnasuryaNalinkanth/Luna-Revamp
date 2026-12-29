@@ -30,6 +30,8 @@ object Settings {
         val miniPlayer: MiniStyle = MiniStyle.CARD,
         /** Whether [AudioCheck] notes how each change of songs goes. */
         val checkAudio: Boolean = false,
+        /** Whether what is typed in Search goes to YouTube before the listener presses search. */
+        val suggestSearches: Boolean = true,
         /** Newest first. */
         val searches: List<String> = emptyList(),
     )

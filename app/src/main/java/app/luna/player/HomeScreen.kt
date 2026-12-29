@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
@@ -21,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -36,15 +38,22 @@ fun HomeScreen() {
     val settings by Settings.now.collectAsStateWithLifecycle()
     val account by Account.state.collectAsStateWithLifecycle()
     val home = rememberLoaded("home") { YouTube.home() }
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = LocalDock.current)) {
+    val list = rememberLazyListState()
+    // Leaves with the top of the page, and is gone by the time that is, so the songs further down are on the plain sky.
+    NightSky(Modifier.height(400.dp).graphicsLayer {
+        val top = list.layoutInfo.visibleItemsInfo.firstOrNull()?.takeIf { it.index == 0 }
+        translationY = (top?.offset ?: 0).coerceAtMost(0).toFloat()
+        alpha = if (top == null) 0f else 1 + translationY / top.size
+    })
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), list, contentPadding = PaddingValues(bottom = LocalDock.current)) {
         item {
             Row(Modifier.padding(start = Space.edge, end = Space.large, top = Space.large, bottom = Space.small), verticalAlignment = Alignment.CenterVertically) {
                 Text(greeting(LocalTime.now().hour), Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
                 IconButton({ luna.open(Page.Settings) }, Modifier.size(48.dp).semantics { contentDescription = "Account and settings" }) { Avatar(40.dp) }
             }
+            if (settings.offerImport && account == Account.State.SignedOut) ImportOffer()
+            Shortcuts()
         }
-        if (settings.offerImport && account == Account.State.SignedOut) item { ImportOffer() }
-        item { Shortcuts() }
         if (recent.isNotEmpty()) item { ShelfRow(Shelf("Recently played", recent.take(12)), 212.dp) }
         when (home) {
             is Loaded.Loading -> item { ShelvesPlaceholder() }
@@ -107,4 +116,4 @@ private fun RowScope.Shortcut(name: String, onClick: () -> Unit, picture: @Compo
 }
 
 @Composable
-private fun ShortcutIcon(icon: ImageVector) = Box(Modifier.size(ROW_COVER).background(Night.purple), Alignment.Center) { Icon(icon, null, tint = Night.moon) }
+private fun ShortcutIcon(icon: ImageVector) = Box(Modifier.size(ROW_COVER).background(Night.deepPurple), Alignment.Center) { Icon(icon, null, tint = Night.lilac) }

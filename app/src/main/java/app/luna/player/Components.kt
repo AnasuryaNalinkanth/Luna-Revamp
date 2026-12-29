@@ -1,6 +1,5 @@
 package app.luna.player
 
-import android.content.Context
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -44,8 +43,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.SingletonImageLoader
+import android.util.LruCache
 import coil3.compose.AsyncImage
+import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import kotlinx.coroutines.CancellationException
@@ -54,20 +54,16 @@ import kotlin.math.roundToInt
 
 private val sizeInAddress = Regex("=(w\\d+-h\\d+|s\\d+)")
 
+/** Where Coil has each cover that was shown last, in any size. A larger one starts from it instead of from nothing. */
+private val shown = LruCache<String, MemoryCache.Key>(100)
+
 /** YouTube Music serves covers at the size asked for in the address. */
 internal fun coverAt(url: String, pixels: Int) = url.replace(sizeInAddress, "=w$pixels-h$pixels")
 
-/** The size kept for downloaded songs, whatever size a screen asks for. */
-internal const val KEPT_COVER = 544
+internal fun coverWidth(url: String) = sizeInAddress.find(url)?.value?.dropWhile { !it.isDigit() }?.takeWhile { it.isDigit() }?.toInt()
 
 /** The cover in every list row. */
 val ROW_COVER = 56.dp
-
-/** Saves a downloaded song's cover too. shortcut: it sits in the image cache, which drops old covers when full, store it with the song if that shows. */
-fun keepCover(context: Context, song: Song) {
-    val url = song.artwork ?: return
-    SingletonImageLoader.get(context).enqueue(ImageRequest.Builder(context).data(coverAt(url, KEPT_COVER)).build())
-}
 
 /** Every cover in Luna: loaded at the size it is shown, with a moon while there is none. */
 @Composable
@@ -77,9 +73,10 @@ fun Cover(url: String?, size: Dp, modifier: Modifier = Modifier, shape: Shape = 
         Icon(Icons.Rounded.Bedtime, null, Modifier.size(size / 3), Night.deepPurple)
         if (url != null) {
             var unreachable by remember(url) { mutableStateOf(false) }
+            val before = remember(url) { shown[coverAt(url, 0)] }
             AsyncImage(
-                ImageRequest.Builder(LocalContext.current).data(coverAt(url, if (unreachable) KEPT_COVER else pixels)).crossfade(200).build(),
-                null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { unreachable = true },
+                ImageRequest.Builder(LocalContext.current).data(coverAt(url, if (unreachable) KEPT_COVER else pixels)).placeholderMemoryCacheKey(before).crossfade(200).build(),
+                null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onSuccess = { done -> done.result.memoryCacheKey?.let { shown.put(coverAt(url, 0), it) } }, onError = { unreachable = true },
             )
         }
     }
@@ -229,7 +226,7 @@ fun LazyListScope.songs(songs: List<Song>, menu: (Song) -> SongMenu = { SongMenu
 fun PlayButtons(songs: List<Song>, modifier: Modifier = Modifier, playlist: Long? = null) {
     val luna = LocalLuna.current
     Row(modifier, Arrangement.spacedBy(Space.medium), Alignment.CenterVertically) {
-        FilledIconButton({ luna.player?.play(songs, playlist = playlist) }, Modifier.size(56.dp), songs.isNotEmpty()) {
+        FilledIconButton({ luna.player?.play(songs, playlist = playlist) }, Modifier.size(56.dp), songs.isNotEmpty(), colors = IconButtonDefaults.filledIconButtonColors(Night.purple, Night.moon)) {
             Icon(Icons.Rounded.PlayArrow, "Play all", Modifier.size(32.dp))
         }
         FilledTonalIconButton({ luna.player?.play(songs.shuffled(), playlist = playlist) }, Modifier.size(48.dp), songs.isNotEmpty()) {
@@ -243,7 +240,7 @@ fun Message(icon: ImageVector, title: String, text: String, modifier: Modifier =
     modifier.fillMaxWidth().padding(horizontal = Space.section, vertical = Space.section),
     Arrangement.spacedBy(Space.medium), Alignment.CenterHorizontally,
 ) {
-    Icon(icon, null, Modifier.size(44.dp), Night.purple)
+    Icon(icon, null, Modifier.size(44.dp), Night.lilac)
     Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
     Text(text, style = MaterialTheme.typography.bodyMedium, color = Night.quiet, textAlign = TextAlign.Center)
     if (action != null) Button(onAction, Modifier.padding(top = Space.small)) { Text(action) }

@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
 @Serializable
 data class CustomMix(
     val outMs: Double, val inMs: Double, val beatMs: Double, val speed: Float, val bars: Int = 8,
-    val volume: Volume = Volume.FADE, val eq: Eq = Eq.NONE, val filter: Filter = Filter.NONE,
+    val volume: Volume = Volume.FADE, val bass: Swap = Swap.NONE, val treble: Swap = Swap.NONE, val filter: Filter = Filter.NONE,
 ) {
     val lengthMs get() = bars * 4 * beatMs
 
@@ -28,10 +28,13 @@ data class CustomMix(
     }
 
     /** Where in the old song the clip starts. */
-    val startsMs get() = outMs - rampSpeeds.size * beatMs * speed - AROUND_MS
+    val startsMs get() = outMs - rampSpeeds.size * beatMs * speed - MEET_MS
 
     /** How far into the clip the mix starts. */
-    val leadMs get() = AROUND_MS + rampSpeeds.sumOf { beatMs * speed / it }
+    val leadMs get() = MEET_MS + rampSpeeds.sumOf { beatMs * speed / it }
+
+    /** How long the clip goes on after the mix. A short mix, or one the new song enters late, leaves too little time to load that song and line it up. */
+    val tailMs get() = maxOf(AROUND_MS, 2 * MEET_MS - (lengthMs + minOf(inMs, 0.0)))
 
     /** How loud each song is, from 0 to 1, for progress through the mix from 0 to 1. */
     enum class Volume(val title: String, val old: (Float) -> Float, val new: (Float) -> Float) {
@@ -44,18 +47,13 @@ data class CustomMix(
         DROP("Drop at the end", { 1f }, { 0f }),
     }
 
-    /** How much of each song's bass and treble is taken away, from 0 to 1. */
-    enum class Eq(
-        val title: String, val oldBass: (Float) -> Float = { 0f }, val newBass: (Float) -> Float = { 0f },
-        val oldTreble: (Float) -> Float = { 0f }, val newTreble: (Float) -> Float = { 0f },
-    ) {
-        NONE("Off"),
-        BASS_START("Early bass swap", { step(it, 0.25f) }, { 1 - step(it, 0.25f) }),
-        BASS_CENTRE("Bass swap", { step(it, 0.5f) }, { 1 - step(it, 0.5f) }),
-        BASS_END("Late bass swap", { step(it, 0.75f) }, { 1 - step(it, 0.75f) }),
-        BASS_SLOW("Slow bass swap", { it }, { 1 - it }),
-        TREBLE("Treble swap", oldTreble = { step(it, 0.5f) }, newTreble = { 1 - step(it, 0.5f) }),
-        ALL("Bass and treble swap", { step(it, 0.5f) }, { 1 - step(it, 0.5f) }, { step(it, 0.5f) }, { 1 - step(it, 0.5f) }),
+    /** How much of the bass or the treble is taken away from each song, from 0 to 1. */
+    enum class Swap(val title: String, val old: (Float) -> Float, val new: (Float) -> Float = { 1 - old(it) }) {
+        NONE("No change", { 0f }, { 0f }),
+        EARLY("Early swap", { step(it, 0.25f) }),
+        HALFWAY("Swap halfway", { step(it, 0.5f) }),
+        LATE("Late swap", { step(it, 0.75f) }),
+        SLOW("Slow swap", { it }),
     }
 
     /** One knob for each song, like on a DJ mixer: towards -1 only the low sounds stay, towards 1 only the high ones. */
@@ -70,20 +68,20 @@ data class CustomMix(
         ECHO("Echo out"), // not a knob: [render] repeats the old song's beat before halfway, quieter each time
     }
 
-    /** A volume, EQ and filter that go well together. Never saved: a mix matches one or it is your own. */
-    enum class Preset(val title: String, val about: String, val volume: Volume, val eq: Eq, val filter: Filter) {
-        FADE("Fade", "One song fades out while the other fades in.", Volume.FADE, Eq.NONE, Filter.NONE),
-        BLEND("Blend", "Both play together, and the bass changes over halfway.", Volume.MEET, Eq.BASS_CENTRE, Filter.NONE),
-        RISE("Rise", "The first song gets thinner while the next one builds up under it.", Volume.FADE_IN, Eq.BASS_END, Filter.THIN_OUT),
-        MELT("Melt", "The first song gets muffled and sinks away.", Volume.FADE, Eq.BASS_SLOW, Filter.MUFFLE_OUT),
-        WAVE("Wave", "One song sweeps up and out as the next one sweeps in.", Volume.MEET, Eq.NONE, Filter.SWEEP),
-        SLAM("Slam", "The first song thins out, then the next one drops in at full volume.", Volume.DROP, Eq.NONE, Filter.THIN_OUT),
-        ECHO("Echo", "The first song stops halfway and its last beat echoes away under the next one.", Volume.SWITCH, Eq.NONE, Filter.ECHO),
+    /** A volume, bass swap and filter that go well together. Never saved: a mix matches one or it is your own. */
+    enum class Preset(val title: String, val about: String, val volume: Volume, val bass: Swap, val filter: Filter) {
+        FADE("Fade", "One song fades out while the other fades in.", Volume.FADE, Swap.NONE, Filter.NONE),
+        BLEND("Blend", "Both play together, and the bass changes over halfway.", Volume.MEET, Swap.HALFWAY, Filter.NONE),
+        RISE("Rise", "The first song gets thinner while the next one builds up under it.", Volume.FADE_IN, Swap.LATE, Filter.THIN_OUT),
+        MELT("Melt", "The first song gets muffled and sinks away.", Volume.FADE, Swap.SLOW, Filter.MUFFLE_OUT),
+        WAVE("Wave", "One song sweeps up and out as the next one sweeps in.", Volume.MEET, Swap.NONE, Filter.SWEEP),
+        SLAM("Slam", "The first song thins out, then the next one drops in at full volume.", Volume.DROP, Swap.NONE, Filter.THIN_OUT),
+        ECHO("Echo", "The first song stops halfway and its last beat echoes away under the next one.", Volume.SWITCH, Swap.NONE, Filter.ECHO),
     }
 
-    val preset get() = Preset.entries.find { it.volume == volume && it.eq == eq && it.filter == filter }
+    val preset get() = Preset.entries.find { treble == Swap.NONE && it.volume == volume && it.bass == bass && it.filter == filter }
 
-    fun with(preset: Preset) = copy(volume = preset.volume, eq = preset.eq, filter = preset.filter)
+    fun with(preset: Preset) = copy(volume = preset.volume, bass = preset.bass, treble = Swap.NONE, filter = preset.filter)
 
     companion object {
         val LENGTHS = listOf(2, 4, 8, 16)
@@ -99,8 +97,11 @@ data class CustomMix(
     }
 }
 
-/** The clip a mix plays from also holds a little of each song alone, so that joining and leaving it has room for error. */
+/** A mix stays this far from both ends of a song. */
 internal const val AROUND_MS = 3000.0
+
+/** The clip a mix plays from also holds some of each song alone. Two players need up to this long to line up, with a correction and another look. Loading takes the same again at worst. */
+internal const val MEET_MS = 6000.0
 
 private const val RAMP_BEATS = 8
 
@@ -156,6 +157,22 @@ private const val MISHEARD_MS = 120
 fun CustomMix.aligned(old: Wave, new: Wave): CustomMix {
     if (outBeats(old).strength < STEADY || inBeats(new).strength < STEADY) return this
     return fitted(old, new).takeIf { abs(it.speed - speed) < 0.02f && abs(it.outMs - outMs) < MISHEARD_MS && abs(it.inMs - inMs) < MISHEARD_MS } ?: this
+}
+
+/**
+ * Mixes saved before 2.0.0 beta 2 had one choice for bass and treble together. Quotes inside saved text are escaped, so
+ * only that choice can look like this.
+ */
+internal fun splitEq(json: String) = Regex(""""eq":"([A-Z_]+)"""").replace(json) {
+    when (it.groupValues[1]) {
+        "BASS_START" -> """"bass":"EARLY""""
+        "BASS_CENTRE" -> """"bass":"HALFWAY""""
+        "BASS_END" -> """"bass":"LATE""""
+        "BASS_SLOW" -> """"bass":"SLOW""""
+        "TREBLE" -> """"treble":"HALFWAY""""
+        "ALL" -> """"bass":"HALFWAY","treble":"HALFWAY""""
+        else -> """"bass":"NONE""""
+    }
 }
 
 /** This [beat] of whichever bar is nearest to [ms], among those from [from] to [to]. */

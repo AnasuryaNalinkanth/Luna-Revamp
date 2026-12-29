@@ -19,8 +19,9 @@ android {
         applicationId = "app.luna.player"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "2.0.0-beta.1"
+        versionCode = 15
+        versionName = "2.0.0-beta.2"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") } // the last one is for emulators
     }
 
     if (signing != null) {
@@ -40,6 +41,10 @@ android {
             signingConfig = signingConfigs.findByName("release")
         }
     }
+
+    packaging.jniLibs.useLegacyPackaging = true // a download of 6 MB less, for more space on the phone
+
+    testOptions.unitTests.isIncludeAndroidResources = true
 }
 
 kotlin { jvmToolchain(21) }
@@ -52,6 +57,7 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.media3:media3-exoplayer:1.11.2")
+    implementation("androidx.media3:media3-inspector:1.11.2")
     implementation("androidx.media3:media3-session:1.11.2")
     implementation("com.github.MetrolistGroup.innertubex:innertubex:9470423464f7ed4de400810feb8bb3a42f2b7303")
     implementation("io.ktor:ktor-client-okhttp:3.6.2")
@@ -59,5 +65,10 @@ dependencies {
     implementation("io.ktor:ktor-serialization-kotlinx-json:3.6.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
+    implementation("com.google.ai.edge.litert:litert:1.4.2") // runs the two models in assets
+
+    implementation("io.github.jaredmdobson:concentus:1.0.2") // decodes Opus where only beats are needed
+
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1") // Android's own database and files, for tests on a computer
 }

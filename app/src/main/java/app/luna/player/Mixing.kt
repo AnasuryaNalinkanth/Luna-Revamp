@@ -98,7 +98,8 @@ fun MixingCover(ui: PlayerUi, width: Dp, height: Dp, modifier: Modifier) {
     }
     if (mix != null) LaunchedEffect(mix) {
         val glide = Glide(mix.lengthMs)
-        while (true) withFrameNanos {
+        // Drawing takes time from lining up the players, which goes on after the mix.
+        while (progress < 1) withFrameNanos {
             progress = glide.frame(it, mix.progress())
             if (progress > 0 && progress < 1) pace.frame(it)
         }
@@ -107,7 +108,7 @@ fun MixingCover(ui: PlayerUi, width: Dp, height: Dp, modifier: Modifier) {
     SkipSwipe(ui, modifier, slides = mix == null) { song ->
         Box(Modifier.clipToBounds().drawWithContent {
             drawContent()
-            if (mix != null) drawIntoCanvas {
+            if (mix != null && progress < 1) drawIntoCanvas {
                 old?.let { old -> it.nativeCanvas.drawLeaving(old, size.width, size.height, progress) }
                 grains?.let { grains ->
                     grains.place(progress, pace.share)

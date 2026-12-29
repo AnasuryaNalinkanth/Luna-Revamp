@@ -1,5 +1,6 @@
 package app.luna.player
 
+import android.util.Log
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -35,6 +36,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 
 private val kinds = listOf(null to "Songs", Collection.Kind.ALBUM to "Albums", Collection.Kind.ARTIST to "Artists", Collection.Kind.PLAYLIST to "Playlists")
 
@@ -57,7 +60,9 @@ fun SearchScreen() {
     Column(Modifier.fillMaxSize().statusBarsPadding().focusable()) {
         Spacer(Modifier.height(Space.large))
         SearchField(text, "Songs, albums, artists", { text = it }, { text = ""; query = "" }) { search(text.trim()) }
-        if (query.isEmpty() && settings.searches.isEmpty()) return@Column Message(Icons.Rounded.Search, "Find something to play", "Search for a song, album, artist or playlist.")
+        if (text.isBlank() && query.isEmpty() && settings.searches.isEmpty()) return@Column Message(Icons.Rounded.Search, "Find something to play", "Search for a song, album, artist or playlist.")
+        val typed = text.trim()
+        if (typed.isNotEmpty() && typed != query) return@Column Suggestions(typed, settings) { search(it) }
         if (query.isEmpty()) return@Column LazyColumn(contentPadding = PaddingValues(bottom = LocalDock.current)) {
             item {
                 Row(Modifier.fillMaxWidth().padding(end = Space.small), Arrangement.SpaceBetween, Alignment.Bottom) {
@@ -81,6 +86,29 @@ fun SearchScreen() {
                 Results(found.value)
             }
         }
+    }
+}
+
+/** The listener's own earlier searches first, then what YouTube Music suggests. Without an answer it only shows the first. */
+@Composable
+private fun Suggestions(typed: String, settings: Settings.Values, onPick: (String) -> Unit) {
+    val answers = remember { mutableMapOf<String, List<String>>() } // so deleting a letter doesn't ask again
+    // A new letter cancels the request for the last one, so an old answer can't replace a newer one.
+    val suggested by produceState(emptyList<String>(), typed, settings.suggestSearches) {
+        value = if (!settings.suggestSearches) emptyList() else answers[typed] ?: try {
+            delay(200)
+            YouTube.suggestions(typed).also { answers[typed] = it }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("LunaSearch", "No suggestions: ${e.javaClass.simpleName}")
+            emptyList()
+        }
+    }
+    val before = settings.searches.filter { it.contains(typed, ignoreCase = true) }.take(3)
+    LazyColumn(contentPadding = PaddingValues(top = Space.small, bottom = LocalDock.current)) {
+        items(before) { ActionRow(Icons.Rounded.History, it) { onPick(it) } }
+        items(suggested.filter { words -> before.none { it.equals(words, ignoreCase = true) } }) { ActionRow(Icons.Rounded.Search, it) { onPick(it) } }
     }
 }
 

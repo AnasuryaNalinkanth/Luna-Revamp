@@ -16,6 +16,7 @@ import com.metrolist.innertubex.extraction.StreamResolveException
 import com.metrolist.innertubex.extraction.YtConfigParserImpl
 import com.metrolist.innertubex.models.YouTubeClient
 import com.metrolist.innertubex.models.response.AccountMenuResponse
+import com.metrolist.innertubex.models.response.GetSearchSuggestionsResponse
 import com.metrolist.innertubex.pages.AlbumItem
 import com.metrolist.innertubex.pages.ArtistItem
 import com.metrolist.innertubex.pages.PageContinuation
@@ -39,6 +40,10 @@ import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.io.IOException
 import java.net.SocketException
 import java.net.SocketTimeoutException
@@ -81,6 +86,10 @@ object YouTube {
     /** YouTube Music's own radio for a song. */
     suspend fun similarSongs(videoId: String): List<Song> =
         tube.watchQueue(videoId = videoId, playlistId = "RDAMVM$videoId").items.items.map { it.toSong() }
+
+    /** What YouTube Music thinks is being typed. */
+    suspend fun suggestions(typed: String): List<String> =
+        tube.getSearchSuggestions(YouTubeClient.WEB_REMIX, typed).body<GetSearchSuggestionsResponse>().words()
 
     suspend fun search(query: String, kind: Collection.Kind): List<Collection> {
         val filter = when (kind) {
@@ -229,6 +238,15 @@ object YouTube {
         val failed = streams.remove(videoId to quality) ?: return
         rejected.merge(videoId, setOf(failed.profileId), Set<String>::plus)
     }
+}
+
+/** The library hands these over unread. Anything that isn't a suggestion, such as an artist's page, is left out. */
+internal fun GetSearchSuggestionsResponse.words(): List<String> {
+    fun JsonElement?.at(name: String) = (this as? JsonObject)?.get(name)
+    fun JsonElement?.list() = (this as? JsonArray).orEmpty()
+    return contents.orEmpty().flatMap { it.at("searchSuggestionsSectionRenderer").at("contents").list() }
+        .map { row -> row.at("searchSuggestionRenderer").at("suggestion").at("runs").list().joinToString("") { (it.at("text") as? JsonPrimitive)?.content.orEmpty() } }
+        .filter { it.isNotBlank() }
 }
 
 private const val MANY_PAGES = 100 // about 10,000 songs

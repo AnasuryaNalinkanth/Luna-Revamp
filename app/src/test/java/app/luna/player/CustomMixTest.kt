@@ -58,7 +58,20 @@ class CustomMixTest {
         val handover = Handover(Handover.Style.CUSTOM, 6, mix)
         assertEquals(handover, lunaJson.decodeFromString<Handover>(lunaJson.encodeToString(handover)))
         assertEquals(CustomMix.Preset.MELT, mix.preset)
-        assertNull(mix.copy(eq = CustomMix.Eq.TREBLE).preset)
+        assertNull(mix.copy(treble = CustomMix.Swap.HALFWAY).preset)
+    }
+
+    @Test
+    fun anOlderMixKeepsItsBassAndTreble() {
+        fun read(eq: String) = lunaJson.decodeFromString<CustomMix>(splitEq("""{"outMs":1.0,"inMs":2.0,"beatMs":500.0,"speed":1.0,"eq":"$eq","filter":"SWEEP"}""")).run { assertEquals(CustomMix.Filter.SWEEP, filter); bass to treble }
+        val (none, halfway) = CustomMix.Swap.NONE to CustomMix.Swap.HALFWAY
+        assertEquals(CustomMix.Swap.EARLY to none, read("BASS_START"))
+        assertEquals(halfway to none, read("BASS_CENTRE"))
+        assertEquals(CustomMix.Swap.LATE to none, read("BASS_END"))
+        assertEquals(CustomMix.Swap.SLOW to none, read("BASS_SLOW"))
+        assertEquals(none to halfway, read("TREBLE"))
+        assertEquals(halfway to halfway, read("ALL"))
+        assertEquals(none to none, read("NONE"))
     }
 
     @Test
@@ -159,5 +172,14 @@ class CustomMixTest {
         val saved = lunaJson.decodeFromString<PlaylistMix>(lunaJson.encodeToString(once))
         assertEquals(once, saved.aligned(from, to, song(120.0, 350.0) to new))
         assertEquals(once, once.aligned(to, from, new to old)) // nothing made by hand there
+    }
+
+    @Test
+    fun theClipLeavesTimeToLineUpTheNewSong() {
+        // An echo cut at 100 BPM: the new song starts halfway through 4.8 seconds.
+        val cut = CustomMix(100_000.0, -2400.0, 600.0, 1f, 2).with(CustomMix.Preset.ECHO)
+        assertEquals(94_000.0, cut.startsMs, 0.01)
+        assertEquals("from when the new song starts to the end of the clip", 12_000.0, cut.lengthMs + cut.inMs + cut.tailMs, 0.01)
+        assertEquals("a long mix has time enough", AROUND_MS, cut.copy(inMs = 0.0, bars = 8).tailMs, 0.01)
     }
 }

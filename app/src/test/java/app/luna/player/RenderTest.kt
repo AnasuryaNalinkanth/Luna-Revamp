@@ -45,14 +45,14 @@ class RenderTest {
     fun onlyOneSongIsHeardOutsideTheMix() {
         val old = tone(1000.0, 11.0, 0.2)
         val new = ShortArray(11 * rate * 2)
-        for (volume in CustomMix.Volume.entries) for (eq in CustomMix.Eq.entries) {
-            val sound = render(old, new, around, rate, CustomMix(0.0, 0.0, 500.0, 1f, 4, volume, eq, CustomMix.Filter.SWEEP))
+        for (volume in CustomMix.Volume.entries) for (swap in CustomMix.Swap.entries) {
+            val sound = render(old, new, around, rate, CustomMix(0.0, 0.0, 500.0, 1f, 4, volume, swap, swap, CustomMix.Filter.SWEEP))
             assertEquals(14 * rate * 2, sound.size)
             assertEquals("$volume before", 0.1414, level(sound, 1.0, 1.0), 0.002)
             assertEquals("$volume after", 0.0, level(sound, 11.1, 1.0), 0.0001)
         }
         for (filter in CustomMix.Filter.entries) {
-            val sound = render(ShortArray(old.size), tone(1000.0, 11.0, 0.2), around, rate, CustomMix(0.0, 0.0, 500.0, 1f, 4, CustomMix.Volume.FADE, CustomMix.Eq.ALL, filter))
+            val sound = render(ShortArray(old.size), tone(1000.0, 11.0, 0.2), around, rate, CustomMix(0.0, 0.0, 500.0, 1f, 4, CustomMix.Volume.FADE, CustomMix.Swap.HALFWAY, CustomMix.Swap.HALFWAY, filter))
             assertEquals("$filter before", 0.0, level(sound, 0.0, 2.9), 0.0001)
             assertEquals("$filter after", 0.1414, level(sound, 11.2, 1.0), 0.002)
         }
@@ -60,7 +60,7 @@ class RenderTest {
 
     @Test
     fun theBassSwapsHalfway() {
-        val both = CustomMix(0.0, 0.0, 500.0, 1f, 4, CustomMix.Volume.OVERLAP, CustomMix.Eq.BASS_CENTRE)
+        val both = CustomMix(0.0, 0.0, 500.0, 1f, 4, CustomMix.Volume.OVERLAP, CustomMix.Swap.HALFWAY)
         val oldBass = render(tone(50.0, 11.0, 0.3), ShortArray(11 * rate * 2), around, rate, both)
         val newBass = render(ShortArray(11 * rate * 2), tone(50.0, 11.0, 0.3), around, rate, both)
         assertTrue(level(oldBass, 5.0, 1.0) > 0.2 && level(oldBass, 8.0, 1.0) < 0.02)

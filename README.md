@@ -27,6 +27,9 @@ The app is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 - [InnerTubeX](https://github.com/MetrolistGroup/innertubex) finds and streams the music (GPL-3.0).
 - [Media3](https://github.com/androidx/media) plays it (Apache-2.0).
+- [Beat This!](https://github.com/CPJKU/beat_this) finds where a bar starts ([MIT](licenses/Beat-This-MIT.txt)). Luna has its small model, with the weights in half precision.
+- [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) hears singing, and [LiteRT](https://github.com/google-ai-edge/LiteRT) runs both models (Apache-2.0).
+- [Concentus](https://github.com/lostromb/concentus) decodes songs to find their beats ([BSD-3-Clause](licenses/Concentus-BSD.txt)).
 - [Funnel Display and Funnel Sans](https://github.com/Dicotype/Funnel) are the typefaces ([OFL-1.1](licenses/Funnel-OFL.txt)).
 
 ## Licence

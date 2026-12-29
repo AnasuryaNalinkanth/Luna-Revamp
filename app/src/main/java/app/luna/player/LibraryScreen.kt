@@ -38,6 +38,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 
 private fun count(songs: Int) = if (songs == 1) "1 song" else "$songs songs"
 
@@ -122,7 +124,7 @@ fun LikedScreen() {
     val focus = LocalFocusManager.current
     val songs by Library.liked.collectAsStateWithLifecycle()
     var text by rememberSaveable { mutableStateOf("") }
-    val found = remember(songs, text) { songs.filter { it.matches(text) } }
+    val found by produceState(songs, songs, text) { value = withContext(Dispatchers.Default) { songs.search(text) } }
     SongsPage("Liked", count(songs.size), songs) {
         if (songs.isEmpty()) item { Message(Icons.Rounded.FavoriteBorder, "No liked songs yet", "Tap the heart on a song and it shows up here.") }
         else item { SearchField(text, "Search your likes", { text = it }, { text = "" }, Modifier.padding(top = Space.tiny, bottom = Space.large)) { focus.clearFocus() } }
@@ -159,6 +161,7 @@ fun PlaylistScreen(id: Long) {
     val reorder = rememberReorder(songs, list)
     BackHandler(moving) { moving = false }
     val tempos by Waves.tempos.collectAsStateWithLifecycle()
+    BrokenSongs.fixes.collectAsStateWithLifecycle().value // read, so the mixes shown follow a fix
     val context = LocalContext.current
     // Listens ahead for the editor and the tempos, but only while this is open, and never on mobile data.
     LaunchedEffect(mix.on, songs) {

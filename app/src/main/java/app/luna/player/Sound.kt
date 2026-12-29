@@ -8,11 +8,19 @@ import android.media.MediaFormat
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.C
+import androidx.media3.common.ParserException
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.mkv.MatroskaExtractor
+import androidx.media3.extractor.text.SubtitleParser
+import androidx.media3.inspector.MediaExtractorCompat
+import io.github.jaredmdobson.concentus.OpusDecoder
+import io.github.jaredmdobson.concentus.OpusException
 import java.io.Closeable
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -42,27 +50,46 @@ internal class AacClock(delay: Int, rate: Int, private val firstUs: Long) {
     }
 }
 
+private const val OPUS_RATE = 12_000
+
+/**
+ * Opus [packets] as mono sound for finding beats. The first packet starts at [startMs], with silence from the encoder counted.
+ * Android's own decoder takes every packet through another process, 50 a second, which made a song take most of a minute in
+ * an emulator. This one runs right here.
+ */
+internal fun opusSound(packets: Sequence<ByteArray>, startMs: Double, lengthMs: Long): Sound {
+    val decoder = OpusDecoder(OPUS_RATE, 1)
+    val piece = ShortArray(OPUS_RATE * 120 / 1000) // the longest a packet can be
+    var samples = FloatArray((lengthMs + 1000).toInt() * (OPUS_RATE / 1000))
+    var size = 0
+    for (packet in packets) {
+        if (Thread.interrupted()) throw InterruptedException()
+        val count = try { decoder.decode(packet, 0, packet.size, piece, 0, piece.size, false) } catch (e: OpusException) { throw IOException("Broken sound", e) }
+        if (size + count > samples.size) samples = samples.copyOf((size + count) * 5 / 4)
+        for (i in 0 until count) samples[size++] = piece[i] / 32768f
+    }
+    if (size == 0) throw IOException("No sound could be decoded")
+    return Sound(samples.copyOf(size), OPUS_RATE, startMs)
+}
+
 /** Decodes stretches of one song, fetching little more than them. Slow, so never use it on the main thread. */
 class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
-    private val extractor = MediaExtractor()
     private val pieces = Pieces(source, uri)
+    private val packets: Packets
     private val format: MediaFormat
     private val clock: AacClock?
 
     init {
         try {
-            extractor.setDataSource(pieces)
-            val track = (0 until extractor.trackCount).firstOrNull { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith("audio/") }
-                ?: throw IOException("No sound in this song")
-            extractor.selectTrack(track)
-            format = extractor.getTrackFormat(track)
+            packets = try { InLuna(pieces) } catch (e: ParserException) { InAndroid(pieces) }
+            format = packets.format
             val aac = format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_AAC
             val delay = if (format.containsKey(MediaFormat.KEY_ENCODER_DELAY)) format.getInteger(MediaFormat.KEY_ENCODER_DELAY) else 0
-            clock = if (aac && delay > 0) AacClock(delay, format.getInteger(MediaFormat.KEY_SAMPLE_RATE), extractor.sampleTime) else null
+            clock = if (aac && delay > 0) AacClock(delay, format.getInteger(MediaFormat.KEY_SAMPLE_RATE), packets.timeUs) else null
             // The decoder would cut that much after every jump too, and keep the times as they were.
             if (clock != null) format.setInteger(MediaFormat.KEY_ENCODER_DELAY, 0)
         } catch (e: Exception) {
-            close()
+            pieces.close()
             throw pieces.failure ?: e
         }
     }
@@ -73,6 +100,7 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
     val lengthMs = format.getLong(MediaFormat.KEY_DURATION) / 1000
 
     fun read(fromMs: Long, lengthMs: Long): Sound {
+        if (format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_OPUS && format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) <= 2) return readOpus(fromMs, lengthMs)
         var samples = FloatArray(0)
         var size = 0
         var sum = 0f
@@ -95,6 +123,19 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
         }
         if (size == 0) throw IOException("No sound could be decoded")
         return Sound(samples.copyOf(size), at.rate * at.channels / at.group, at.startUs / 1000.0)
+    }
+
+    private fun readOpus(fromMs: Long, lengthMs: Long): Sound {
+        pieces.failure = null
+        packets.seek(fromMs * 1000)
+        val delayMs = (format.getByteBuffer("csd-1")?.takeIf { it.capacity() >= 8 }?.duplicate()?.order(ByteOrder.nativeOrder())?.getLong(0) ?: 6_500_000) / 1e6
+        val buffer = ByteBuffer.allocate(64 * 1024) // a packet is at most 61 KB
+        val sound = generateSequence {
+            buffer.clear()
+            val size = if (packets.timeUs > (fromMs + lengthMs) * 1000) -1 else packets.read(buffer)
+            if (size < 0) null else ByteArray(size) { buffer.get(it) }.also { packets.advance() }
+        }
+        return try { opusSound(sound, packets.timeUs / 1000.0 - delayMs, lengthMs) } finally { pieces.failure?.let { throw it } }
     }
 
     /** Exactly [lengthMs] from exactly [fromMs], filled with silence where the song has none. */
@@ -127,7 +168,7 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
 
     private fun decode(fromUs: Long, untilUs: Long, onPiece: (Piece) -> Unit) {
         pieces.failure = null
-        extractor.seekTo((fromUs - (clock?.delayUs?.toLong() ?: 0)).coerceAtLeast(0), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        packets.seek((fromUs - (clock?.delayUs?.toLong() ?: 0)).coerceAtLeast(0))
         val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
         try {
             codec.configure(format, null, null, 0)
@@ -151,11 +192,11 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
             while (!fed) {
                 val index = codec.dequeueInputBuffer(0)
                 if (index < 0) break
-                val read = extractor.readSampleData(codec.getInputBuffer(index)!!, 0)
-                val time = extractor.sampleTime.let { if (read < 0) it else clock?.real(it) ?: it }
+                val read = packets.read(codec.getInputBuffer(index)!!)
+                val time = packets.timeUs.let { if (read < 0) it else clock?.real(it) ?: it }
                 fed = read < 0 || time > untilUs
                 if (fed) codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                else codec.queueInputBuffer(index, 0, read, time, 0).also { extractor.advance() }
+                else codec.queueInputBuffer(index, 0, read, time, 0).also { packets.advance() }
             }
             val index = codec.dequeueOutputBuffer(info, 10_000)
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
@@ -180,14 +221,81 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
     }
 
     override fun close() {
-        extractor.release()
+        packets.close()
         pieces.close()
     }
 }
 
-/** Lets Android's decoder read a song through Luna's own source, a piece at a time. */
+/** The still encoded sound of a song, a packet at a time. */
+private interface Packets : Closeable {
+    val format: MediaFormat
+
+    /** When the next packet starts. Below 0 after the last one. */
+    val timeUs: Long
+    fun seek(us: Long)
+    fun read(into: ByteBuffer): Int
+    fun advance()
+}
+
+private const val SOUND = "audio/"
+
+/** For Matroska and WebM, which is what YouTube puts Opus in. Android's extractor crosses to another process for every packet. */
 @OptIn(UnstableApi::class)
-private class Pieces(private val source: DataSource.Factory, private val uri: Uri) : MediaDataSource() {
+private class InLuna(source: MediaDataSource) : Packets {
+    private val extractor = MediaExtractorCompat(ExtractorsFactory { arrayOf(MatroskaExtractor(SubtitleParser.Factory.UNSUPPORTED)) }, DataSource.Factory { throw IOException("Only reads its own source") })
+    override val format: MediaFormat
+
+    init {
+        try {
+            extractor.setDataSource(source)
+            val track = (0 until extractor.trackCount).firstOrNull { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith(SOUND) } ?: throw IOException("No sound in this song")
+            extractor.selectTrack(track)
+            format = extractor.getTrackFormat(track)
+        } catch (e: Exception) {
+            extractor.release()
+            throw e
+        }
+    }
+
+    override val timeUs get() = extractor.sampleTime
+    override fun seek(us: Long) {
+        extractor.seekTo(us, MediaExtractorCompat.SEEK_TO_PREVIOUS_SYNC)
+        // That goes to the start of a block of up to 10 seconds, and a packet is at most 120 ms.
+        while (timeUs >= 0 && timeUs + 120_000 <= us) extractor.advance()
+    }
+    override fun read(into: ByteBuffer) = extractor.readSampleData(into, 0)
+    override fun advance() { extractor.advance() }
+    override fun close() = extractor.release()
+}
+
+/** For everything else. [AacClock] is made for the times this one gives. */
+private class InAndroid(source: MediaDataSource) : Packets {
+    private val extractor = MediaExtractor()
+    override val format: MediaFormat
+
+    init {
+        try {
+            extractor.setDataSource(source)
+            val track = (0 until extractor.trackCount).firstOrNull { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)!!.startsWith(SOUND) } ?: throw IOException("No sound in this song")
+            extractor.selectTrack(track)
+            format = extractor.getTrackFormat(track)
+        } catch (e: Exception) {
+            extractor.release()
+            throw e
+        }
+    }
+
+    override val timeUs get() = extractor.sampleTime
+    override fun seek(us: Long) = extractor.seekTo(us, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+    override fun read(into: ByteBuffer) = extractor.readSampleData(into, 0)
+    override fun advance() { extractor.advance() }
+    override fun close() = extractor.release()
+}
+
+/** Lets an extractor read a song through Luna's own source, a piece at a time. */
+@OptIn(UnstableApi::class)
+private class Pieces(source: DataSource.Factory, private val uri: Uri) : MediaDataSource() {
+    private val data = source.createDataSource() // only one, because it sticks to one version of the song
     private val kept = HashMap<Long, ByteArray>()
 
     /** Why the last read failed. Android keeps that to itself and acts as if the song ended there. */
@@ -195,7 +303,7 @@ private class Pieces(private val source: DataSource.Factory, private val uri: Ur
 
     val fetched get() = kept.values.sumOf { it.size }
 
-    private val total by lazy { source.createDataSource().run { try { open(DataSpec(this@Pieces.uri)) } finally { close() } } }
+    private val total by lazy { try { data.open(DataSpec(uri)) } finally { data.close() } }
 
     private fun <T> noted(read: () -> T): T = try { read() } catch (e: IOException) { failure = e; throw e }
 
@@ -212,7 +320,6 @@ private class Pieces(private val source: DataSource.Factory, private val uri: Ur
 
     private fun fetch(from: Long): ByteArray {
         val bytes = ByteArray(minOf(PIECE, total - from).toInt())
-        val data = source.createDataSource()
         try {
             data.open(DataSpec(uri, from, bytes.size.toLong()))
             var done = 0

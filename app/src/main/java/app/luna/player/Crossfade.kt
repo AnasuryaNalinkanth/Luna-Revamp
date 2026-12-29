@@ -140,14 +140,19 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
     /** What Auto Mix chose for these songs. Null until both have been listened to, or when only a fade suits them. */
     private suspend fun auto(old: String, new: String, length: Long): CustomMix? {
         val key = Waves.key(old) to Waves.key(new)
-        auto?.takeIf { it.first == key }?.second?.let { return if (it.isCompleted) it.await() else null }
+        auto?.takeIf { it.first == key }?.second?.let { choice ->
+            val mix = if (choice.isCompleted) choice.await() else return null
+            // After a jump past its start, a later one may still fit.
+            if (mix == null || !mix.isMissed()) return mix
+        }
         if (main.currentPosition < 10_000 && length > 90_000) return null // it may still be skipped, and listening costs data
         if (!nextSong.isSettled()) return null
         auto?.second?.cancel()
         auto = key to scope.async {
             try {
                 val (from, to) = Waves.of(old) to Waves.of(new)
-                withContext(Dispatchers.Default) { autoMix(from, to) }.also { Log.d("LunaMix", "Auto Mix chose $it") }
+                val earliest = main.currentPosition + CHOOSE_AHEAD_MS
+                withContext(Dispatchers.Default) { autoMix(from, to, earliest) }.also { Log.d("LunaMix", "Auto Mix chose $it") }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -157,6 +162,9 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         }
         return null
     }
+
+    /** The song has played past the last moment its clip could take over. */
+    private fun CustomMix.isMissed() = main.currentPosition > startsMs + MEET_MS - 2000
 
     /** Puts a mix saved while songs were heard too early on the beat. It plays as it was saved until that is done. */
     private fun align(old: MediaItem, new: MediaItem, mix: CustomMix, length: Long) {
@@ -201,7 +209,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
                 }
             }.also { clip = key to it }
         }
-        if (main.currentPosition > starts + AROUND_MS - 500) return null
+        if (mix.isMissed()) return null
         if (!making.isCompleted) return 250
         val file = making.await()?.takeIf { it.isFile } ?: return null
         if (left > LOAD_AHEAD_MS) return (left - LOAD_AHEAD_MS).coerceAtMost(500)
@@ -230,7 +238,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             helper.seekTo((main.currentPosition - starts).toLong())
             helper.play()
             val old = main.currentMediaItem?.mediaId
-            if (!follow(helper, old, { main.currentPosition - starts }) { main.currentPosition >= starts + AROUND_MS - 60 }) return
+            if (!follow(helper, old, { main.currentPosition - starts }) { main.currentPosition >= starts + MEET_MS - 60 }) return
             show(mix.lengthMs.toFloat()) { ((helper.currentPosition - mix.leadMs) / mix.lengthMs).toFloat() }
             swap(main, helper)
             // The new song may start later than the mix, so until then the old one is still the current one.
@@ -242,7 +250,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             val new = main.currentMediaItem?.mediaId
             val ends = mix.leadMs + mix.lengthMs
             follow(main, new, { inNew() }) { met ->
-                helper.playbackState == Player.STATE_ENDED || helper.currentPosition >= ends + if (met) 0 else (AROUND_MS - 200).toInt()
+                helper.playbackState == Player.STATE_ENDED || helper.currentPosition >= ends + if (met) 0 else (mix.tailMs - 500).toInt()
             } && swap(helper, main)
         } finally {
             Mixing.now.value = null
@@ -261,14 +269,30 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         var met = false
         var last: Double? = null
         var readFrom = 0L
+        var apart = 0.0
+        var catchUpStarted = 0L
         var catchUpEnds = Long.MAX_VALUE
+        fun catchUp() {
+            val time = maxOf(CATCH_UP_MS, abs(apart) * 2)
+            // Before the change, because it plays while the notification and others are still being told about it.
+            catchUpStarted = SystemClock.elapsedRealtime()
+            catchUpEnds = catchUpStarted + time.toLong()
+            player.setPlaybackSpeed((1 - apart / time).toFloat())
+        }
         while (!until(met)) {
             if (interrupted(song)) return false
             val now = SystemClock.elapsedRealtime()
             if (now >= catchUpEnds) {
-                player.setPlaybackSpeed(1f)
-                catchUpEnds = Long.MAX_VALUE
-                readFrom = now + 450 // sound already on its way still has the old speed
+                // A busy phone gets here late and has gone too far, but by a known amount.
+                val change = 1 - player.playbackParameters.speed
+                apart -= change * (now - catchUpStarted)
+                Log.d("LunaMix", "Caught up, ${now - catchUpEnds} ms late, so ${apart.toInt()} ms are left")
+                // A player that has just started says where it is up to 0.1 s wrong, so after its big catch-up only a new reading counts.
+                if (abs(apart) > CLOSE_MS / 2 && abs(change) < BIG_CHANGE) catchUp() else {
+                    catchUpEnds = Long.MAX_VALUE
+                    readFrom = now + 450 // sound already on its way still has the old speed
+                    player.setPlaybackSpeed(1f)
+                }
             }
             if (main.isPlaying && helper.isPlaying) {
                 val ahead = player.currentPosition - target()
@@ -284,15 +308,11 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             }
             // By the clock, because a busy screen can leave only a third of the readings, and there is little time to meet.
             if (readings.size >= READINGS && now - readFrom >= READ_MS) {
-                val ahead = readings.average()
+                apart = readings.average()
                 readings.clear()
-                met = abs(ahead) <= CLOSE_MS / 2
-                Log.d("LunaMix", "Clip and song are ${ahead.toInt()} ms apart")
-                if (!met) {
-                    val time = maxOf(CATCH_UP_MS, abs(ahead) * 2)
-                    player.setPlaybackSpeed((1 - ahead / time).toFloat())
-                    catchUpEnds = SystemClock.elapsedRealtime() + time.toLong()
-                }
+                met = abs(apart) <= CLOSE_MS / 2
+                Log.d("LunaMix", "Clip and song are ${apart.toInt()} ms apart")
+                if (!met) catchUp()
             }
             delay(30)
         }
@@ -378,10 +398,12 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
     private companion object {
         const val LOAD_AHEAD_MS = 15_000L
         const val MAKE_AHEAD_MS = 90_000L
+        const val CHOOSE_AHEAD_MS = 12_000.0 // time to make the clip of a mix, plus what it holds of the old song alone
         const val REMAKE_MS = 45_000 // time to make a clip again and load it
         const val READINGS = 8 // at least, in [READ_MS]
         const val READ_MS = 900L
         const val CATCH_UP_MS = 1000.0
+        const val BIG_CHANGE = 0.3 // of the speed, for a gap over 0.3 s
         const val CLOSE_MS = 20 // two drum hits further apart than this start to sound like two
         const val MEET_AHEAD_MS = 6000L // room for two corrections and a last look
         const val LATE_MS = 800L

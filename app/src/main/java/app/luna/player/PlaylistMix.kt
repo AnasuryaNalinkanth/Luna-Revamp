@@ -35,12 +35,22 @@ import androidx.compose.ui.semantics.semantics
 import kotlinx.serialization.Serializable
 import kotlin.math.roundToInt
 
-/** The transitions of one playlist. Kept by pair of songs, so moving songs around never puts one between the wrong two. */
+/**
+ * The transitions of one playlist. Kept by pair of songs, so moving songs around never puts one between the wrong two.
+ * A fixed song counts as another one, because a mix made for one recording starts in the wrong place in another.
+ */
 @Serializable
 data class PlaylistMix(val on: Boolean = false, val pairs: Map<String, Handover> = emptyMap()) {
-    fun between(old: Song, new: Song) = pairs["${old.id}>${new.id}"] ?: Handover()
+    fun between(old: Song, new: Song) = pairs[versions(old, new)]
+        ?: pairs["${old.id}>${new.id}"]?.let { it.copy(style = if (it.style == Handover.Style.CUSTOM) Handover.Style.AUTO else it.style, custom = null) }
+        ?: Handover()
 
-    fun with(old: Song, new: Song, handover: Handover) = copy(pairs = pairs + ("${old.id}>${new.id}" to handover))
+    fun with(old: Song, new: Song, handover: Handover) = copy(pairs = pairs + (versions(old, new) to handover))
+
+    /** The same mixes, with those kept by song only moved to the versions that play now. */
+    fun byVersion() = copy(pairs = pairs.mapKeys { (songs, _) -> songs.split('>').joinToString(">") { Waves.key(it) } })
+
+    private fun versions(old: Song, new: Song) = "${Waves.key(old.id)}>${Waves.key(new.id)}"
 
     /** Moves a mix made before [Handover.aligned] was kept onto the beat, once. */
     fun aligned(old: Song, new: Song, heard: Pair<Wave, Wave>): PlaylistMix {

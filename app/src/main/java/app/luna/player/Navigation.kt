@@ -12,6 +12,7 @@ sealed interface Page {
     @Serializable data object Settings : Page
     @Serializable data object AudioCheck : Page
     @Serializable data class ChangeOfSongs(val at: Long) : Page
+    @Serializable data class SettingsPart(val part: SettingsCategory) : Page
     @Serializable data object SignIn : Page
 }
 

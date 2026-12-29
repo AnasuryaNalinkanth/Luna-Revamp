@@ -115,6 +115,8 @@ class PlaybackService : MediaSessionService() {
                 resumeUntil = if (hasInternet()) 0 else SystemClock.elapsedRealtime() + 60_000
                 if (justChosen || !player.playWhenReady) return
                 when {
+                    // The internet left and came back while the loaded part played, so load the rest. Once, in case it only looks back.
+                    noConnection && hasInternet() && failuresInARow == 1 -> player.prepare()
                     noConnection -> playNextDownloaded()
                     !Settings.now.value.autoSkip -> return
                     failuresInARow >= BrokenSongs.MAX_SKIPS -> playNextDownloaded()

@@ -151,7 +151,7 @@ private fun Editor(page: Page.MixEditor, old: Wave, new: Wave, start: CustomMix,
                 val wanted = lunaJson.decodeFromString<CustomMix>(json)
                 try {
                     val file = runInterruptible(Dispatchers.IO) { bench.clip(wanted) }
-                    val at = if (ready?.lengthMs == wanted.lengthMs) preview.currentPosition else 0
+                    val at = if (ready?.lengthMs == wanted.lengthMs) preview.currentPosition else (wanted.leadMs - AROUND_MS).toLong() // not all of the old song alone
                     preview.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)), at)
                     preview.prepare()
                     ready = wanted

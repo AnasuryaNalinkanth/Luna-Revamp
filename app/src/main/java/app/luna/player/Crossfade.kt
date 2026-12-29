@@ -164,7 +164,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
     }
 
     /** The song has played past the last moment its clip could take over. */
-    private fun CustomMix.isMissed() = main.currentPosition > startsMs + AROUND_MS - 500
+    private fun CustomMix.isMissed() = main.currentPosition > startsMs + MEET_MS - 2000
 
     /** Puts a mix saved while songs were heard too early on the beat. It plays as it was saved until that is done. */
     private fun align(old: MediaItem, new: MediaItem, mix: CustomMix, length: Long) {
@@ -238,7 +238,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             helper.seekTo((main.currentPosition - starts).toLong())
             helper.play()
             val old = main.currentMediaItem?.mediaId
-            if (!follow(helper, old, { main.currentPosition - starts }) { main.currentPosition >= starts + AROUND_MS - 60 }) return
+            if (!follow(helper, old, { main.currentPosition - starts }) { main.currentPosition >= starts + MEET_MS - 60 }) return
             show(mix.lengthMs.toFloat()) { ((helper.currentPosition - mix.leadMs) / mix.lengthMs).toFloat() }
             swap(main, helper)
             // The new song may start later than the mix, so until then the old one is still the current one.
@@ -250,7 +250,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             val new = main.currentMediaItem?.mediaId
             val ends = mix.leadMs + mix.lengthMs
             follow(main, new, { inNew() }) { met ->
-                helper.playbackState == Player.STATE_ENDED || helper.currentPosition >= ends + if (met) 0 else (AROUND_MS - 200).toInt()
+                helper.playbackState == Player.STATE_ENDED || helper.currentPosition >= ends + if (met) 0 else (mix.tailMs - 500).toInt()
             } && swap(helper, main)
         } finally {
             Mixing.now.value = null

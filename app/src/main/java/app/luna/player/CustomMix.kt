@@ -28,10 +28,13 @@ data class CustomMix(
     }
 
     /** Where in the old song the clip starts. */
-    val startsMs get() = outMs - rampSpeeds.size * beatMs * speed - AROUND_MS
+    val startsMs get() = outMs - rampSpeeds.size * beatMs * speed - MEET_MS
 
     /** How far into the clip the mix starts. */
-    val leadMs get() = AROUND_MS + rampSpeeds.sumOf { beatMs * speed / it }
+    val leadMs get() = MEET_MS + rampSpeeds.sumOf { beatMs * speed / it }
+
+    /** How long the clip goes on after the mix. A short mix, or one the new song enters late, leaves too little time to load that song and line it up. */
+    val tailMs get() = maxOf(AROUND_MS, 2 * MEET_MS - (lengthMs + minOf(inMs, 0.0)))
 
     /** How loud each song is, from 0 to 1, for progress through the mix from 0 to 1. */
     enum class Volume(val title: String, val old: (Float) -> Float, val new: (Float) -> Float) {
@@ -94,8 +97,11 @@ data class CustomMix(
     }
 }
 
-/** The clip a mix plays from also holds a little of each song alone, so that joining and leaving it has room for error. */
+/** A mix stays this far from both ends of a song. */
 internal const val AROUND_MS = 3000.0
+
+/** The clip a mix plays from also holds some of each song alone. Two players need up to this long to line up, with a correction and another look. Loading takes the same again at worst. */
+internal const val MEET_MS = 6000.0
 
 private const val RAMP_BEATS = 8
 

@@ -125,7 +125,7 @@ object AudioCheck {
         val sounds = mutableMapOf<Piece.Source, Placed>()
         var off: Double? = null
         for ((source, id) in listOf(Piece.Source.OLD to change.old.id, Piece.Source.NEW to change.new.id)) {
-            val inMix = change.mix?.let { if (source == Piece.Source.OLD) it.startsMs to it.outMs + it.lengthMs * it.speed else it.inMs to it.inMs + it.lengthMs + AROUND_MS }
+            val inMix = change.mix?.let { if (source == Piece.Source.OLD) it.startsMs to it.outMs + it.lengthMs * it.speed else it.inMs to it.inMs + it.lengthMs + it.tailMs }
             val heard = pieces.filter { it.source == source && it.loud }.map { it.from + it.offset to it.to + it.offset } + listOfNotNull(inMix)
             if (heard.isEmpty()) continue
             val from = (heard.minOf { it.first } - 1000).coerceAtLeast(0.0)
@@ -347,7 +347,7 @@ internal fun faults(change: Change, pieces: List<Piece>, sound: FloatArray, rate
 private fun CustomMix.places(clipMs: Double): List<Pair<Piece.Source, Double>> {
     var left = clipMs
     var old = startsMs
-    for ((length, speed) in listOf(AROUND_MS to 1f) + rampSpeeds.map { beatMs * speed / it to it } + (Double.MAX_VALUE to speed)) {
+    for ((length, speed) in listOf(MEET_MS to 1f) + rampSpeeds.map { beatMs * speed / it to it } + (Double.MAX_VALUE to speed)) {
         old += minOf(left, length) * speed
         left -= minOf(left, length)
     }

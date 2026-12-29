@@ -173,4 +173,13 @@ class CustomMixTest {
         assertEquals(once, saved.aligned(from, to, song(120.0, 350.0) to new))
         assertEquals(once, once.aligned(to, from, new to old)) // nothing made by hand there
     }
+
+    @Test
+    fun theClipLeavesTimeToLineUpTheNewSong() {
+        // An echo cut at 100 BPM: the new song starts halfway through 4.8 seconds.
+        val cut = CustomMix(100_000.0, -2400.0, 600.0, 1f, 2).with(CustomMix.Preset.ECHO)
+        assertEquals(94_000.0, cut.startsMs, 0.01)
+        assertEquals("from when the new song starts to the end of the clip", 12_000.0, cut.lengthMs + cut.inMs + cut.tailMs, 0.01)
+        assertEquals("a long mix has time enough", AROUND_MS, cut.copy(inMs = 0.0, bars = 8).tailMs, 0.01)
+    }
 }

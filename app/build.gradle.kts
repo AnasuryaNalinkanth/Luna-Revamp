@@ -21,6 +21,7 @@ android {
         targetSdk = 36
         versionCode = 14
         versionName = "2.0.0-beta.1"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") } // the last one is for emulators
     }
 
     if (signing != null) {
@@ -41,6 +42,8 @@ android {
         }
     }
 
+    packaging.jniLibs.useLegacyPackaging = true // a download of 6 MB less, for more space on the phone
+
     testOptions.unitTests.isIncludeAndroidResources = true
 }
 
@@ -60,6 +63,8 @@ dependencies {
     implementation("io.ktor:ktor-client-content-negotiation:3.6.2")
     implementation("io.ktor:ktor-serialization-kotlinx-json:3.6.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+
+    implementation("com.google.ai.edge.litert:litert:1.4.2") // runs the two models in assets
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1") // Android's own database and files, for tests on a computer

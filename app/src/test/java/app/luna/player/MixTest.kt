@@ -7,11 +7,11 @@ import org.junit.Test
 
 class MixTest {
     /** [loud] says how loud each bar is, from 0 to 100. The first bar starts at 250 ms. */
-    private fun song(bpm: Double, strength: Double = 3.0, bass: (Int) -> Int = { 80 }, loud: (Int) -> Int = { 80 }): Wave {
+    private fun song(bpm: Double, strength: Double = 3.0, bass: (Int) -> Int = { 80 }, loud: (Int) -> Int = { 80 }, sung: (Double) -> Boolean = { false }): Wave {
         val period = 60_000 / bpm
         val bars = List(41) { i -> Beats(period, 250 + Math.ceil(i * 5000 / period / 4) * 4 * period, strength) }
         fun part(level: (Int) -> Int) = ByteArray(8000) { if (it < 10 || it >= 7920) 0 else level(((it * 25 - 250) / (period * 4)).toInt()).toByte() }
-        return Wave(200_000, 250.0, 198_000.0, part(bass), part(loud), part(loud), bars)
+        return Wave(200_000, 250.0, 198_000.0, part(bass), part(loud), part(loud), bars, voice = ByteArray(205) { if (sung(it * 0.975)) 50 else 0 })
     }
 
     private fun offBar(ms: Double, bpm: Double) = (ms - 250).mod(240_000 / bpm).let { minOf(it, 240_000 / bpm - it) }
@@ -68,5 +68,19 @@ class MixTest {
         val rate = 11000
         val sound = FloatArray(rate * 20) { if (it in rate * 2 until rate * 15) 0.5f else 0f }
         assertEquals(102_000.0 to 115_000.0, loudPart(Sound(sound, rate, 100_000.0)))
+    }
+
+    @Test
+    fun twoVoicesDontSingAtOnce() {
+        val plain = autoMix(song(120.0), song(120.0))!!
+        // One of them singing is fine, and moves nothing.
+        assertEquals(plain, autoMix(song(120.0, sung = { true }), song(120.0)))
+        // The old song is sung to its end, and the new one from 14 seconds in, so the mix has to be over by then.
+        val new = song(120.0, sung = { it > 14 })
+        val mix = autoMix(song(120.0, sung = { true }), new)!!
+        assertEquals(CustomMix.Preset.BLEND, mix.preset)
+        assertTrue("ends at ${mix.inMs + mix.lengthMs}", !new.sings(mix.inMs + mix.lengthMs / 2, mix.inMs + mix.lengthMs))
+        // Nowhere to go, so the old song stops first.
+        assertEquals(CustomMix.Preset.ECHO, autoMix(song(120.0, sung = { true }), song(120.0, sung = { true }))!!.preset)
     }
 }

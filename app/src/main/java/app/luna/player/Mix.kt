@@ -10,39 +10,46 @@ internal const val STEADY = 0.8 // of 120 songs, the three with a weaker beat we
  * What a DJ would do with these two. Close tempos play together for eight bars: the old song eases to the new tempo
  * and the bass changes over halfway, because two basslines at once turn to mud. Tempos too far apart never play
  * together: the old song echoes away and the new one starts on the next bar. Null without a clear beat, where only a fade works.
- * shortcut: it can't hear singing or keys, so two voices or clashing keys may overlap; upgrade when songs have a key.
+ * Where both songs would be sung at once it looks for other bars, and if there are none, it cuts as well.
  */
 fun autoMix(old: Wave, new: Wave): CustomMix? {
     val (out, into) = old.beatsAt(old.endMs) to new.beatsAt(new.startMs)
     if (out.strength < STEADY || into.strength < STEADY) return null
-    if (abs(stretchFor(out, into) - 1) <= MOST_STRETCH) return CustomMix.first(old, new)?.onPhrases(old, new)
+    if (abs(stretchFor(out, into) - 1) <= MOST_STRETCH) (CustomMix.first(old, new) ?: return null).onPhrases(old, new)?.let { return it }
     val cut = CustomMix(0.0, 0.0, out.periodMs, 1f, 2).with(CustomMix.Preset.ECHO)
     val outMs = out.onBar(old.endMs - cut.lengthMs - 2 * out.periodMs, 0, AROUND_MS, old.endMs - cut.lengthMs)
     val starts = into.onBar(new.startMs, 0, new.startMs, new.lengthMs.toDouble())
-    return cut.copy(outMs = old.onPhrase(outMs, cut.lengthMs / 2), inMs = starts - cut.lengthMs / 2).fitted(old, new).takeIf { outMs + cut.lengthMs <= old.lengthMs }
+    return cut.copy(outMs = old.phrases(outMs, cut.lengthMs / 2).maxBy { it.second }.first, inMs = starts - cut.lengthMs / 2).fitted(old, new).takeIf { outMs + cut.lengthMs <= old.lengthMs }
 }
 
 /**
  * Music changes every eight bars or so, and a mix sounds meant when it changes with it. This starts the mix where the
- * old song changes, up to seven bars early, and has the new song get louder where the bass changes over.
+ * old song changes, up to seven bars early, and has the new song get louder where the bass changes over. Null when two
+ * voices would clash wherever it starts.
  */
-private fun CustomMix.onPhrases(old: Wave, new: Wave): CustomMix {
+private fun CustomMix.onPhrases(old: Wave, new: Wave): CustomMix? {
     val half = lengthMs / 2
     val bar = new.beatsAt(inMs).periodMs * 4
-    val into = (-bars / 2..bars / 2).map { inMs + it * bar to abs(it) }
-        .maxBy { (ms, moved) -> new.lift(ms + half, bar * 4) - moved * PER_BAR }.first
-    val mix = copy(outMs = old.onPhrase(outMs), inMs = into).fitted(old, new)
+    val outs = old.phrases(outMs)
+    val ins = (-bars / 2..bars / 2).map { inMs + it * bar to new.lift(inMs + it * bar + half, bar * 4) - abs(it) * PER_BAR }
+    val mix = outs.flatMap { out -> ins.map { copy(outMs = out.first, inMs = it.first).fitted(old, new) to out.second + it.second } }
+        .filterNot { (mix, _) -> mix.voicesClash(old, new) }.maxByOrNull { it.second }?.first ?: return null
     // Without bass in the new song there is nothing to swap to, and taking the old song's away would leave a hole.
     val usual = level(new.bass, new.startMs, new.endMs)
     val bass = level(new.bass, mix.inMs + mix.lengthMs / 2, mix.inMs + mix.lengthMs)
     return if (bass < usual / 2) mix.with(CustomMix.Preset.FADE) else mix
 }
 
-/** [ms] or up to seven bars earlier, so that the song changes [after] that. */
-private fun Wave.onPhrase(ms: Double, after: Double = 0.0): Double {
+/** Whether both songs are sung in the same half of this mix. */
+private fun CustomMix.voicesClash(old: Wave, new: Wave) = listOf(0.0, lengthMs / 2).any {
+    old.sings(outMs + it * speed, outMs + (it + lengthMs / 2) * speed) && new.sings(inMs + it, inMs + it + lengthMs / 2)
+}
+
+/** [ms] and up to seven bars earlier, each with how well the song changes [after] that. */
+private fun Wave.phrases(ms: Double, after: Double = 0.0): List<Pair<Double, Double>> {
     val bar = beatsAt(ms).periodMs * 4
-    return (0..7).map { ms - it * bar to it }.filter { it.first >= AROUND_MS }
-        .maxByOrNull { (at, moved) -> abs(lift(at + after, bar * 4)) - moved * PER_BAR }?.first ?: ms
+    return (0..7).map { ms - it * bar to it }.filter { it.second == 0 || it.first >= AROUND_MS }
+        .map { (at, moved) -> at to abs(lift(at + after, bar * 4)) - moved * PER_BAR }
 }
 
 /** How much louder a change has to be to be worth moving a bar for. */

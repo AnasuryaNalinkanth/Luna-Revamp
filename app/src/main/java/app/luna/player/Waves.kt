@@ -108,7 +108,7 @@ private class Box<T>(val value: T) // Java's streams do not take nulls
 
 /** Listens to whole songs, one at a time. Everything here can be made again, so it lives in the cache. */
 object Waves {
-    private const val VERSION = 2 // raise it when the analysis changes, so songs are listened to again
+    private const val VERSION = 3 // raise it when the analysis changes, so songs are listened to again. Up to 2, a lost connection could cut one short
     private const val PARTS = 4
     private const val LONGEST_MS = 12 * 60_000L
 
@@ -122,7 +122,7 @@ object Waves {
 
     fun init(context: Context) {
         folder = File(context.cacheDir, "waves")
-        file = context.getSharedPreferences("tempos", Context.MODE_PRIVATE)
+        file = context.getSharedPreferences("tempos$VERSION", Context.MODE_PRIVATE)
         _tempos.value = file.all.mapNotNull { (key, bpm) -> (bpm as? Int)?.let { key to it } }.toMap()
     }
 

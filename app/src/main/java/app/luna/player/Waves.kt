@@ -75,17 +75,23 @@ internal fun wave(sound: Sound): Wave {
     val stretch = (Wave.STRETCH_MS * rate / 1000).toInt()
     val step = (Wave.STEP_MS * rate / 1000).toInt()
     val stretches = (0..(sound.samples.size - stretch).coerceAtLeast(0) step step).map { sound.samples.copyOfRange(it, minOf(it + stretch, sound.samples.size)) }
+        .onAllCores { _, part -> hits(part) }
     val first = stretches.onAllCores { _, part -> findBeats(part, rate) }
     // One song has one tempo, give or take. A stretch heard at half or double speed is listened to again near the usual one.
-    val usual = first.filterNotNull().sortedBy { it.bpm }.let { found ->
-        val half = found.sumOf { it.strength } / 2
+    val usual = first.filterNotNull().sortedBy { it.beats.bpm }.let { found ->
+        val half = found.sumOf { it.beats.strength } / 2
         var sum = 0.0
-        found.firstOrNull { sum += it.strength; sum >= half }?.bpm
+        found.firstOrNull { sum += it.beats.strength; sum >= half }?.beats?.bpm
     }
-    val bars = stretches.onAllCores { index, part ->
-        val beats = first[index]?.let { if (abs(it.bpm / usual!! - 1) < 0.03) it else findBeats(part, rate, usual) } ?: Beats(60_000 / (usual ?: 120.0), 0.0, 0.0)
-        beats.copy(firstMs = sound.startMs + index * Wave.STEP_MS + beats.firstMs + findBar(part, rate, beats) * beats.periodMs)
-    }
+    fun near(bpm: Double) = settle(stretches.onAllCores { index, part ->
+        first[index]?.takeIf { abs(it.beats.bpm / bpm - 1) < 0.03 } ?: findBeats(part, rate, bpm)
+            ?: Stretch(Beats(60_000 / bpm, 0.0, 0.0), DoubleArray(8), DoubleArray(8))
+    }, Wave.STEP_MS)
+    fun List<Beats>.steady() = count { it.strength >= STEADY }
+    // Dotted rhythms can sound like a beat at two thirds or one and a half times the real speed. The stretches don't agree then, so see if they do at those.
+    var bars = near(usual ?: 120.0)
+    if (usual != null && bars.steady() < bars.size / 2) bars = (listOf(bars) + listOf(usual / 1.5, usual * 1.5).filter { it in 60.0..200.0 }.map(::near)).maxBy { it.steady() }
+    bars = bars.map { it.copy(firstMs = sound.startMs + it.firstMs) }
     val (start, end) = loudPart(sound)
     return Wave(sound.samples.size * 1000L / rate, start, end, small(levels[0]), small(levels[1]), small(levels[2]), bars)
 }
@@ -108,7 +114,7 @@ private class Box<T>(val value: T) // Java's streams do not take nulls
 
 /** Listens to whole songs, one at a time. Everything here can be made again, so it lives in the cache. */
 object Waves {
-    private const val VERSION = 3 // raise it when the analysis changes, so songs are listened to again. Up to 2, a lost connection could cut one short
+    private const val VERSION = 4 // raise it when the analysis changes, so songs are listened to again. Up to 2, a lost connection could cut one short
     private const val PARTS = 4
     private const val LONGEST_MS = 12 * 60_000L
 

@@ -62,14 +62,14 @@ class MixTest {
 
     @Test
     fun aQuietIntroFollowsTheBeatThatComesAfterIt() {
-        val new = song(125.0).run { Wave(lengthMs, startMs, endMs, bass, middle, treble, listOf(Beats(700.0, 90.0, 0.6)) + bars.drop(1)) }
+        val new = song(125.0).run { Wave(lengthMs, startMs, endMs, bass, middle, treble, listOf(Beats(700.0, 90.0, 0.0)) + bars.drop(1)) }
         val mix = autoMix(song(120.0), new)!!
         assertEquals(125.0 / 120, mix.speed.toDouble(), 0.001)
         assertEquals(0.0, offBar(mix.inMs, 125.0), 0.01)
     }
 
     @Test
-    fun songsWithoutAClearBeatOnlyFade() = assertNull(autoMix(song(120.0), song(120.0, strength = 1.2)))
+    fun songsWithoutAClearBeatOnlyFade() = assertNull(autoMix(song(120.0), song(120.0, strength = 0.0)))
 
     @Test
     fun leavesOutSilence() {

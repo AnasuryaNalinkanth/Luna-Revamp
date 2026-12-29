@@ -4,7 +4,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-internal const val STEADY = 1.5 // six songs scored 1.8 to 3.7 with a clear beat, and 1.2 without
+internal const val STEADY = 0.4 // of 120 songs, the six without any beat never got here
 
 /**
  * What a DJ would do with these two. Close tempos play together for eight bars: the old song eases to the new tempo

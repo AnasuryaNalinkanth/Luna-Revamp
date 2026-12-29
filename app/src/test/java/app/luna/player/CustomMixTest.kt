@@ -49,7 +49,7 @@ class CustomMixTest {
         assertNull(warning(song(85.0), song(170.0)))
         assertTrue(warning(song(120.0), song(130.0))!!.contains("8% faster"))
         assertTrue(warning(song(100.0), song(130.0))!!.contains("too far apart"))
-        assertTrue(warning(song(100.0), song(100.0, strength = 1.0))!!.contains("isn't sure"))
+        assertTrue(warning(song(100.0), song(100.0, strength = 0.0))!!.contains("isn't sure"))
     }
 
     @Test
@@ -65,12 +65,12 @@ class CustomMixTest {
     fun hearsTempoAndBarsOfAWholeSong() {
         val rate = 12000
         val notes = listOf(220.0, 277.0, 330.0, 196.0)
-        // Drums at 100 BPM, with a new chord every four beats, the first on the second beat.
+        // Drums at 100 BPM, with a new chord and a louder kick every four beats, the first on the second beat.
         val sound = FloatArray(rate * 80) {
             val beat = it * 100.0 / 60 / rate
             val into = (beat % 1) * 60 / 100 * rate
             val chord = notes[(((beat - 1) / 4).coerceAtLeast(0.0)).toInt() % 4]
-            (0.6 * exp(-into / 400) * sin(2 * PI * 60 * into / rate) + 0.15 * sin(2 * PI * chord * it / rate)).toFloat()
+            ((if (beat.toInt() % 4 == 1) 0.6 else 0.3) * exp(-into / 400) * sin(2 * PI * 60 * into / rate) + 0.15 * sin(2 * PI * chord * it / rate)).toFloat()
         }
         val wave = wave(Sound(sound, rate, 0.0))
         assertEquals(4, wave.bars.size)

@@ -2,9 +2,11 @@ package app.luna.player
 
 import kotlinx.serialization.Serializable
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.ln
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** A steady beat: one every [periodMs], starting [firstMs] into the sound. [strength] is how far the beats stand out, 0 is not at all. */
@@ -18,12 +20,23 @@ private const val HOP = 128
 private const val BASS = 14 // about 150 Hz at a rate of 11025
 
 /**
+ * What one stretch of a song says about its beat. [all] and [bass] are how suddenly the sound and its bass get louder on
+ * each half beat of a bar, counted from the first of [beats]. One stretch can't tell a drum on the beat from a hat between
+ * two, or where a bar starts, so [settle] adds up what they all say.
+ */
+class Stretch(val beats: Beats, val all: DoubleArray, val bass: DoubleArray)
+
+/**
  * Finds the beat in about 20 to 60 seconds of mono sound, or null when there is too little of it.
  * Works on one stretch, not a whole song, because few songs keep exactly the same tempo throughout.
- * With [near], only looks for tempos close to that one.
  */
-fun findBeats(sound: FloatArray, rate: Int, near: Double? = null): Beats? {
-    val hits = hits(sound)
+fun findBeats(sound: FloatArray, rate: Int): Stretch? = findBeats(hits(sound), rate)
+
+/** The same from [hits]. With [near], only looks for tempos close to that one. */
+internal fun findBeats(sudden: Pair<FloatArray, FloatArray>, rate: Int, near: Double? = null): Stretch? {
+    val (bass, rest) = sudden
+    // The bass counts double, because the kick drum most often marks the beat.
+    val hits = FloatArray(bass.size) { 2 * bass[it] + rest[it] }
     val perSecond = rate.toDouble() / HOP
     if (hits.size < perSecond * 15) return null
     val spread = sqrt(hits.sumOf { it.toDouble() * it } / hits.size)
@@ -69,40 +82,61 @@ fun findBeats(sound: FloatArray, rate: Int, near: Double? = null): Beats? {
     // A hit stands out most once it is well inside the window. The 0.8 was measured with BeatsTest.
     val toMs = 1000 / perSecond
     val period = best.first * toMs
-    val first = (best.second * toMs + WINDOW * 0.8 * 1000 / rate) % period
-    return Beats(period, first, best.third / spread)
-}
-
-/** Which of the first four beats most likely starts a bar: the one where notes and bass change most. A guess, not a promise. */
-fun findBar(sound: FloatArray, rate: Int, beats: Beats): Int {
-    val size = 2048
-    val shape = FloatArray(size) { (0.5 - 0.5 * cos(2 * PI * it / size)).toFloat() }
-    val change = DoubleArray(4)
-    var before: FloatArray? = null
-    var beat = 0
-    while (true) {
-        val at = ((beats.firstMs + beat * beats.periodMs) * rate / 1000).toInt()
-        if (at + size > sound.size) return change.indices.maxBy { change[it] }
-        val re = FloatArray(size) { sound[at + it] * shape[it] }
-        val im = FloatArray(size)
-        fft(re, im)
-        val now = FloatArray(size / 4) { ln(1 + 10 * sqrt(re[it] * re[it] + im[it] * im[it])) }
-        before?.let { old -> for (i in now.indices) change[beat % 4] += (now[i] - old[i]).coerceAtLeast(0f) * if (i < 2 * BASS) 4.0 else 1.0 }
-        before = now
-        beat++
+    val first = best.second * toMs + WINDOW * 0.8 * 1000 / rate
+    // Which half beat is the real one goes by all sounds alike, since a bassline often plays between the beats.
+    val even = FloatArray(bass.size) { bass[it] + rest[it] }
+    val usual = sqrt(even.sumOf { it.toDouble() * it } / even.size)
+    fun halves(of: FloatArray) = DoubleArray(HALVES) { half ->
+        generateSequence(best.second + half * best.first / 2) { it + HALVES * best.first / 2 }.takeWhile { it < of.size - 1 }
+            .map { of[it.toInt()] * (1 - it % 1) + of[it.toInt() + 1] * (it % 1) }.average() / usual
     }
+    return Stretch(Beats(period, first, best.third / spread), halves(even), halves(bass))
 }
 
-/** How suddenly the sound gets louder at each step, over all pitches, with slow swells taken out. */
-private fun hits(sound: FloatArray): FloatArray {
+private const val HALVES = 8 // half beats in a bar
+private const val ENOUGH = 4 // stretches, so at least two that share no sound
+
+/**
+ * Makes the stretches of one song, [stepMs] apart, agree on where the beat and the bar fall. Each was heard on its own,
+ * and beats that only seemed to be there don't carry on from one stretch into the next. So where [ENOUGH] in a row fit
+ * one another, the beat is real, even if it is soft. The rest get a strength of 0.
+ */
+fun settle(heard: List<Stretch>, stepMs: Double): List<Beats> {
+    val firsts = heard.mapIndexed { i, it -> i * stepMs + it.beats.firstMs }
+    // Half beats from the first beat of one stretch to that of the next.
+    fun apart(i: Int) = (firsts[i + 1] - firsts[i]) / (heard[i].beats.periodMs + heard[i + 1].beats.periodMs) * 4
+    fun fits(i: Int) = abs(heard[i].beats.periodMs / heard[i + 1].beats.periodMs - 1) < 0.01 && abs(apart(i) - apart(i).roundToInt()) < 0.16
+
+    val settled = mutableListOf<Beats>()
+    while (settled.size < heard.size) {
+        val from = settled.size
+        val at = mutableListOf(0) // how many half beats each stretch starts after the first one
+        while (from + at.size < heard.size && fits(from + at.size - 1)) at += at.last() + apart(from + at.size - 1).roundToInt()
+        val run = heard.subList(from, from + at.size)
+        fun together(of: (Stretch) -> DoubleArray) = DoubleArray(HALVES) { half -> run.indices.sumOf { of(run[it])[(half - at[it]).mod(HALVES)] } / run.size }
+        val all = together { it.all }
+        val (on, off) = listOf(0, 1).map { half -> (half until HALVES step 2).map { all[it] }.average() }
+        // Most music has its kick drum on the first beat of a bar and a snare, without bass, on the second.
+        val bass = together { it.bass }
+        val bar = ((if (on >= off) 0 else 1) until HALVES step 2).maxBy { bass[it] }
+        // A beat no stronger than what falls between two could be either, and half a beat out sounds worse than a plain fade.
+        val strength = if (run.size >= ENOUGH && abs(on - off) > 0.2) maxOf(on, off) else 0.0
+        run.forEachIndexed { i, it -> settled += Beats(it.beats.periodMs, firsts[from + i] + (bar - at[i]).mod(HALVES) * it.beats.periodMs / 2, strength) }
+    }
+    return settled
+}
+
+/** How suddenly the bass and the rest get louder at each step, with slow swells taken out. */
+internal fun hits(sound: FloatArray): Pair<FloatArray, FloatArray> {
     val steps = (sound.size - WINDOW) / HOP + 1
-    if (steps < 2) return FloatArray(0)
+    if (steps < 2) return FloatArray(0) to FloatArray(0)
     val shape = FloatArray(WINDOW) { (0.5 - 0.5 * cos(2 * PI * it / WINDOW)).toFloat() }
     val re = FloatArray(WINDOW)
     val im = FloatArray(WINDOW)
     var before = FloatArray(WINDOW / 2)
     var now = FloatArray(WINDOW / 2)
-    val rise = FloatArray(steps)
+    val low = FloatArray(steps)
+    val high = FloatArray(steps)
     for (step in 0 until steps) {
         for (i in 0 until WINDOW) {
             re[i] = sound[step * HOP + i] * shape[i]
@@ -118,9 +152,15 @@ private fun hits(sound: FloatArray): FloatArray {
             if (i < BASS) bass += more else rest += more
         }
         // Averaged apart, because a hi-hat touches far more pitches than the kick drum that marks the beat.
-        rise[step] = 2 * bass / BASS + rest / (now.size - BASS)
+        low[step] = bass / BASS
+        high[step] = rest / (now.size - BASS)
         before = now.also { now = before }
     }
+    return sudden(low) to sudden(high)
+}
+
+private fun sudden(rise: FloatArray): FloatArray {
+    val steps = rise.size
     val around = 40
     val total = DoubleArray(steps + 1)
     for (i in rise.indices) total[i + 1] = total[i] + rise[i]

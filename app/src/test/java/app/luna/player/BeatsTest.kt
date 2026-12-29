@@ -85,7 +85,26 @@ class BeatsTest {
             "119.1/717 118.5/15272 119.0/30504 119.1/46643 120.5/61789 120.9/76749 119.3/90658 119.1/106748 119.2/120868 119.6/136986 " +
                 "119.8/151039 119.6/167056 119.6/181112 119.8/195167 119.5/212080 120.7/226243 120.7/240167 121.6/255132",
         )
-        assertEquals((0..3) + (6..13) + (15..17), gimme)
+        assertEquals((0..13) + (15..17), gimme)
+    }
+
+    @Test
+    fun staysOnTheBeatOfABandToTheEndOfASong() {
+        // About 104 BPM, moving up and down by 1% like a band without a click. The drums only start after 20 seconds.
+        val times = generateSequence(300.0) { it + 577 * (1 + 0.01 * sin(it / 15_000)) }.takeWhile { it < 148_000 }.toList()
+        val random = Random(3)
+        val sound = FloatArray(rate * 150) { 0.02f * random.nextFloat() }
+        times.forEachIndexed { beat, ms ->
+            if (ms > 20_000) for (i in 0 until 1500) sound[(ms / 1000 * rate).toInt() + i] += ((if (beat % 4 == 0) 0.8 else 0.5) * exp(-i / 300.0) * sin(2 * PI * 60 * i / rate)).toFloat()
+        }
+        val wave = wave(Sound(sound, rate, 0.0))
+        // Everywhere a mix of 16 seconds could be, up to the very end.
+        for (from in 20_000..131_000 step 3000) {
+            val beats = wave.beatsAt(from + 8000.0)
+            val worst = times.filter { it > from && it < from + 16_000 }.maxOf { ms -> abs((ms - beats.firstMs + beats.periodMs / 2).mod(beats.periodMs) - beats.periodMs / 2) }
+            assertTrue("$worst ms off in the mix from $from", worst < 40)
+        }
+        assertTrue("the beat carries on into the quiet start", wave.beatsAt(5000.0).strength >= STEADY)
     }
 
     @Test

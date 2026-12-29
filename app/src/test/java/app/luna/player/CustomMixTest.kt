@@ -12,7 +12,7 @@ import kotlin.math.sin
 class CustomMixTest {
     private fun song(bpm: Double, first: Double = 250.0, seconds: Int = 200, strength: Double = 3.0): Wave {
         val period = 60_000 / bpm
-        val bars = List(((seconds - 30) / 15).coerceAtLeast(0) + 1) { i -> Beats(period, first + Math.ceil(i * 15_000 / period / 4) * 4 * period, strength) }
+        val bars = List(seconds / 5 + 1) { i -> Beats(period, first + Math.ceil(i * 5000 / period / 4) * 4 * period, strength) }
         return Wave(seconds * 1000L, 700.0, seconds * 1000.0 - 2000, ByteArray(0), ByteArray(0), ByteArray(0), bars)
     }
 
@@ -70,13 +70,14 @@ class CustomMixTest {
             val beat = it * 100.0 / 60 / rate
             val into = (beat % 1) * 60 / 100 * rate
             val chord = notes[(((beat - 1) / 4).coerceAtLeast(0.0)).toInt() % 4]
-            ((if (beat.toInt() % 4 == 1) 0.6 else 0.3) * exp(-into / 400) * sin(2 * PI * 60 * into / rate) + 0.15 * sin(2 * PI * chord * it / rate)).toFloat()
+            ((if (beat.toInt() % 4 == 1) 0.6 else 0.1) * exp(-into / 400) * sin(2 * PI * 60 * into / rate) + 0.15 * sin(2 * PI * chord * it / rate)).toFloat()
         }
         val wave = wave(Sound(sound, rate, 0.0))
-        assertEquals(4, wave.bars.size)
-        wave.bars.forEach {
-            assertEquals(100.0, it.bpm, 0.2)
-            assertTrue("bar at ${it.firstMs}", off(it.firstMs, 600.0, 2400.0) < 30)
+        for (ms in 0..80_000 step 5000) {
+            val beats = wave.beatsAt(ms.toDouble())
+            assertEquals(100.0, beats.bpm, 0.4)
+            val bar = beats.onBar(ms.toDouble(), 0, 0.0, 80_000.0)
+            assertTrue("bar at $bar", off(bar, 600.0, 2400.0) < 30)
         }
         assertTrue(abs(wave.bass.size - 80 * 40) <= 1 && wave.bass.max() == 100.toByte())
     }

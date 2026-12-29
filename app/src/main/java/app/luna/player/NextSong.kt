@@ -40,6 +40,7 @@ class NextSong(context: Context, private val player: Player, private val scope: 
         val songs = movable().map { it.mediaId }
         try {
             val playing = Waves.of(old)
+            if (playing.beatsAt(playing.endMs).strength < STEADY) return // nothing can be mixed into it, so there is nothing to look for
             var listens = if (network.isActiveNetworkMetered) 0 else MOST_LISTENS
             val best = firstGood(songs, { id -> Waves.known(id)?.let { match(playing, it) } }) { id ->
                 if (listens-- <= 0) null else try {

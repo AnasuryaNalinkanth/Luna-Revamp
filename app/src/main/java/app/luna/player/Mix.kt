@@ -19,7 +19,7 @@ fun autoMix(old: Wave, new: Wave): CustomMix? {
     val cut = CustomMix(0.0, 0.0, out.periodMs, 1f, 2).with(CustomMix.Preset.ECHO)
     val outMs = out.onBar(old.endMs - cut.lengthMs - 2 * out.periodMs, 0, AROUND_MS, old.endMs - cut.lengthMs)
     val starts = into.onBar(new.startMs, 0, new.startMs, new.lengthMs.toDouble())
-    return cut.copy(outMs = old.onPhrase(outMs, cut.lengthMs / 2), inMs = starts - cut.lengthMs / 2).takeIf { outMs + cut.lengthMs <= old.lengthMs }
+    return cut.copy(outMs = old.onPhrase(outMs, cut.lengthMs / 2), inMs = starts - cut.lengthMs / 2).fitted(old, new).takeIf { outMs + cut.lengthMs <= old.lengthMs }
 }
 
 /**

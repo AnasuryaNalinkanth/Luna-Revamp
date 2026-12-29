@@ -29,24 +29,18 @@ import kotlin.math.roundToInt
 
 /**
  * A whole song as the mixing editor draws it. [bass], [middle] and [treble] are loudness from 0 to 100, each against
- * its own loudest moment, for every [COLUMN_MS]. Each of [bars] holds for the stretch around its place in the list, and its first beat starts a bar.
+ * its own loudest moment, for every [COLUMN_MS]. [bars] has the beats around every [SPOT_MS], each counted from one that starts a bar.
  */
 @Serializable
 class Wave(val lengthMs: Long, val startMs: Double, val endMs: Double, val bass: ByteArray, val middle: ByteArray, val treble: ByteArray, val bars: List<Beats>, val key: Int? = null) {
-    /**
-     * The beats around this moment, or the nearest steady ones up to half a minute away. Those carry on through a quiet
-     * intro, so its drums still come in on the bar.
-     * shortcut: that drifts in a song without a fixed tempo, upgrade if such mixes sound off the beat.
-     */
-    fun beatsAt(ms: Double): Beats {
-        val at = ((ms - STRETCH_MS / 2) / STEP_MS).roundToInt().coerceIn(bars.indices)
-        return (0..2).flatMap { listOf(at - it, at + it) }.mapNotNull(bars::getOrNull).firstOrNull { it.strength >= STEADY } ?: bars[at]
-    }
+    /** The beats around this moment. Ask for the middle of what has to be on the beat, because they fit best there. */
+    fun beatsAt(ms: Double): Beats = bars[(ms / SPOT_MS).roundToInt().coerceIn(bars.indices)]
 
     companion object {
         const val COLUMN_MS = 25
         const val STRETCH_MS = 30_000.0
         const val STEP_MS = 15_000.0
+        const val SPOT_MS = 5000.0
     }
 }
 
@@ -73,11 +67,12 @@ internal fun wave(sound: Sound): Wave {
         return ByteArray(columns) { (level[it] / loudest * 100).roundToInt().toByte() }
     }
 
-    val stretch = (Wave.STRETCH_MS * rate / 1000).toInt()
-    val step = (Wave.STEP_MS * rate / 1000).toInt()
-    val stretches = (0..(sound.samples.size - stretch).coerceAtLeast(0) step step).map { sound.samples.copyOfRange(it, minOf(it + stretch, sound.samples.size)) }
-        .onAllCores { _, part -> hits(part) }
-    val first = stretches.onAllCores { _, part -> findBeats(part, rate) }
+    val hits = hits(sound.samples, rate)
+    val stretch = (Wave.STRETCH_MS * hits.perSecond / 1000).toInt()
+    val step = (Wave.STEP_MS * hits.perSecond / 1000).toInt()
+    val stepMs = step * 1000 / hits.perSecond
+    val stretches = (0..(hits.bass.size - stretch).coerceAtLeast(0) step step).map { hits.part(it, minOf(it + stretch, hits.bass.size)) }
+    val first = stretches.onAllCores { _, part -> findBeats(part) }
     // One song has one tempo, give or take. A stretch heard at half or double speed is listened to again near the usual one.
     val usual = first.filterNotNull().sortedBy { it.beats.bpm }.let { found ->
         val half = found.sumOf { it.beats.strength } / 2
@@ -85,14 +80,14 @@ internal fun wave(sound: Sound): Wave {
         found.firstOrNull { sum += it.beats.strength; sum >= half }?.beats?.bpm
     }
     fun near(bpm: Double) = settle(stretches.onAllCores { index, part ->
-        first[index]?.takeIf { abs(it.beats.bpm / bpm - 1) < 0.03 } ?: findBeats(part, rate, bpm)
+        first[index]?.takeIf { abs(it.beats.bpm / bpm - 1) < 0.03 } ?: findBeats(part, bpm)
             ?: Stretch(Beats(60_000 / bpm, 0.0, 0.0), DoubleArray(8), DoubleArray(8))
-    }, Wave.STEP_MS)
+    }, stepMs)
     fun List<Beats>.steady() = count { it.strength >= STEADY }
     // Dotted rhythms can sound like a beat at two thirds or one and a half times the real speed. The stretches don't agree then, so see if they do at those.
     var bars = near(usual ?: 120.0)
     if (usual != null && bars.steady() < bars.size / 2) bars = (listOf(bars) + listOf(usual / 1.5, usual * 1.5).filter { it in 60.0..200.0 }.map(::near)).maxBy { it.steady() }
-    bars = bars.map { it.copy(firstMs = sound.startMs + it.firstMs) }
+    bars = follow(hits, bars, stepMs, sound.samples.size * 1000.0 / rate).map { it.copy(firstMs = sound.startMs + it.firstMs) }
     val (start, end) = loudPart(sound)
     return Wave(sound.samples.size * 1000L / rate, start, end, small(levels[0]), small(levels[1]), small(levels[2]), bars, findKey(sound.samples, rate))
 }
@@ -115,7 +110,7 @@ private class Box<T>(val value: T) // Java's streams do not take nulls
 
 /** Listens to whole songs, one at a time. Everything here can be made again, so it lives in the cache. */
 object Waves {
-    private const val VERSION = 6 // raise it when the analysis changes, so songs are listened to again. Up to 2, a lost connection could cut one short
+    private const val VERSION = 7 // raise it when the analysis changes, so songs are listened to again. Up to 2, a lost connection could cut one short
     private const val PARTS = 4
     private const val START_MS = 76_000L // just enough stretches for a beat to be trusted
     private const val LONGEST_MS = 12 * 60_000L
@@ -171,7 +166,7 @@ object Waves {
 
     /** Keeps the sound of a start, so it isn't fetched again if the song is chosen. Only the newest few, at 1.7 MB each. */
     private fun keep(sound: Sound, file: File) {
-        val bytes = ByteBuffer.allocate(4 + sound.samples.size * 2).putInt(sound.rate)
+        val bytes = ByteBuffer.allocate(12 + sound.samples.size * 2).putInt(sound.rate).putDouble(sound.startMs)
         for (sample in sound.samples) bytes.putShort((sample * 32767).toInt().coerceIn(-32768, 32767).toShort())
         file.writeBytes(bytes.array())
         folder.listFiles { it -> it.name.endsWith(SOUND) }?.sortedByDescending { it.lastModified() }?.drop(12)?.forEach { it.delete() }
@@ -180,8 +175,8 @@ object Waves {
     private fun kept(file: File): Sound? {
         if (!file.isFile) return null
         val bytes = ByteBuffer.wrap(file.readBytes())
-        val rate = bytes.getInt()
-        return Sound(FloatArray(bytes.remaining() / 2) { bytes.getShort() / 32768f }, rate, 0.0)
+        val (rate, startMs) = bytes.getInt() to bytes.getDouble()
+        return Sound(FloatArray(bytes.remaining() / 2) { bytes.getShort() / 32768f }, rate, startMs)
     }
 
     private suspend fun save(key: String, wave: Wave) = withContext(Dispatchers.IO) {

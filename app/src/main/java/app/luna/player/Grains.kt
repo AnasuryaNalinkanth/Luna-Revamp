@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Shader
 import kotlin.math.PI
-import kotlin.math.ceil
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -25,23 +24,22 @@ private fun hills(x: Float, y: Float): Float {
 }
 
 /** When the wave gets to a place, both from 0 to 1: loosely from left to right. */
-private fun wave(x: Float, y: Float) = x * 0.72f + hills(x * 3.2f, y * 3.2f) * 0.28f
+internal fun wave(x: Float, y: Float) = x * 0.72f + hills(x * 3.2f, y * 3.2f) * 0.28f
 
 /** How far something is that takes [length] of the mix and has its turn at [turn]. */
 private fun turn(progress: Float, turn: Float, length: Float) = ((progress - turn * (1 - length)) / length).coerceIn(0f, 1f)
 
-/** How much of the old cover is gone at a place. */
-internal fun gone(progress: Float, x: Float, y: Float) = ease(turn(progress, wave(x, y) * 0.7f + 0.15f, 0.3f))
+/** How much of the old cover is gone where the [wave] is. */
+internal fun gone(progress: Float, wave: Float) = ease(turn(progress, wave * 0.7f + 0.15f, 0.3f))
 
 /**
  * The loose grains between two covers. The old cover's lift off and drift away, the new cover's drift in and settle.
  * All of a frame's grains go to the graphics chip in one call, as one triangle each with a dot on it.
  */
 internal class Grains(width: Float, height: Float, size: Float, from: (Float, Float) -> Int, to: (Float, Float) -> Int) {
-    // Bigger on big screens, so there are never more than about 40,000.
-    private val cell = maxOf(size, sqrt(width * height / 20_000))
-    private val columns = ceil(width / cell).toInt()
-    private val each = columns * ceil(height / cell).toInt()
+    // Bigger on big screens, so there are never more than about 12,000. The covers swap underneath, so grains needn't cover everything.
+    private val cell = maxOf(size, sqrt(width * height / 10_000))
+    private val each = (width * height / (cell * cell) * 0.6f).toInt()
 
     private val x = FloatArray(each * 2)
     private val y = FloatArray(each * 2)
@@ -62,13 +60,13 @@ internal class Grains(width: Float, height: Float, size: Float, from: (Float, Fl
         val random = Random(3)
         for (i in x.indices) {
             val old = i < each
-            x[i] = (i % each % columns + 0.5f + (random.nextFloat() - 0.5f) * 0.6f) * cell
-            y[i] = (i % each / columns + 0.5f + (random.nextFloat() - 0.5f) * 0.6f) * cell
-            val (u, v) = (x[i] / width).coerceIn(0f, 1f) to (y[i] / height).coerceIn(0f, 1f)
-            val far = cell * if (old) 3.6f else -3.6f
+            val (u, v) = random.nextFloat() to random.nextFloat()
+            x[i] = u * width
+            y[i] = v * height
+            val far = cell * if (old) 3f else -3f
             driftX[i] = (1 + 1.1f * (hills(u * 12, v * 12) - 0.5f)) * far
             driftY[i] = (-0.35f + 1.1f * (hills(u * 12 + 20, v * 12 + 20) - 0.5f)) * far
-            radius[i] = cell * (0.56f + 0.22f * random.nextFloat())
+            radius[i] = cell * (0.36f + 0.22f * random.nextFloat())
             turn[i] = wave(u, v) * 0.7f + random.nextFloat() * 0.3f
             val light = 0.85f + 0.3f * random.nextFloat()
             val c = (if (old) from else to)(u, v)
@@ -77,11 +75,12 @@ internal class Grains(width: Float, height: Float, size: Float, from: (Float, Fl
         }
     }
 
-    /** Works out where every grain is. Makes no garbage, because it runs for every frame. */
-    fun place(progress: Float) {
+    /** Works out where a [share] of the grains are. Makes no garbage, because it runs for every frame. */
+    fun place(progress: Float, share: Float) {
         count = 0
         for (i in x.indices) {
-            val t = turn(progress, turn[i], 0.34f)
+            if (i % each >= each * share) continue
+            val t = turn(progress, turn[i], 0.24f)
             if (t <= 0f || t >= 1f) continue
             val away = ease(if (i < each) t else 1 - t)
             val r = radius[i] * sin(PI.toFloat() * t)

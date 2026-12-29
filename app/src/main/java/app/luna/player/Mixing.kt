@@ -2,6 +2,13 @@ package app.luna.player
 
 import android.animation.ValueAnimator
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.ComposeShader
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.Shader
 import android.os.Build
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -11,26 +18,28 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** One song going into the next. [progress] asks the player itself, so it can't run ahead of the sound. Main thread only. */
@@ -61,67 +70,83 @@ fun isMixing(ui: PlayerUi): Boolean {
     return mixing
 }
 
-/** The [cover] of the current song, which slides the way you skip. While a song is mixed in, the old cover drifts off as grains instead. */
+/** The current song's cover, which slides the way you skip. While a song is mixed in, the old cover drifts off as grains instead. */
 @Composable
-fun MixingCover(ui: PlayerUi, modifier: Modifier, cover: @Composable (String?) -> Unit) {
-    val mix = rememberMix(ui)?.takeIf { ValueAnimator.areAnimatorsEnabled() }
-    SkipSwipe(ui, modifier, slides = mix == null) { song ->
-        Box {
-            // The layer above can be empty in its first frame, and the new cover would flash through it.
-            var covered by remember(mix) { mutableStateOf(false) }
-            LaunchedEffect(mix) {
-                repeat(3) { withFrameNanos {} }
-                covered = true
-            }
-            cover((if (mix == null) song else if (covered) mix.to else mix.from)?.artwork)
-            if (mix != null) Swapping(mix) { cover(mix.from.artwork) }
-        }
-    }
-}
-
-@Composable
-private fun Swapping(mix: Mixing, old: @Composable () -> Unit) {
+fun MixingCover(ui: PlayerUi, width: Dp, height: Dp, modifier: Modifier) {
     val context = LocalContext.current
-    var progress by remember(mix) { mutableFloatStateOf(mix.progress()) }
-    var grainy by remember { mutableStateOf(!tooSlow) }
-    LaunchedEffect(mix) {
-        val pace = Pace()
+    val (across, down) = with(LocalDensity.current) { width.toPx() to height.toPx() }
+    val pixels = maxOf(across, down).roundToInt()
+    val grain = with(LocalDensity.current) { 4.5.dp.toPx() }
+    val mix = rememberMix(ui)?.takeIf { ValueAnimator.areAnimatorsEnabled() }
+
+    // Loads the next cover early, so a mix doesn't start with loading it.
+    val next = ui.queue.getOrNull(ui.index + 1)?.artwork
+    LaunchedEffect(next, pixels) { if (next != null) coverBitmap(context, next, pixels, pixels, onChip = true) }
+
+    // Out here, because everything inside SkipSwipe is made again when the queue moves on during the mix.
+    var progress by remember(mix) { mutableFloatStateOf(mix?.progress() ?: 0f) }
+    val old by produceState<Bitmap?>(null, mix, pixels) {
+        value = null
+        value = mix?.from?.artwork?.let { coverBitmap(context, it, pixels, pixels, onChip = true) }
+    }
+    val grains by produceState<Grains?>(null, mix, across, down) {
+        value = null
+        if (mix == null || pace.share == 0f) return@produceState
+        val from = coverBitmap(context, mix.from.artwork ?: return@produceState, pixels, 160) ?: return@produceState
+        val to = coverBitmap(context, mix.to.artwork ?: return@produceState, pixels, 160) ?: return@produceState
+        value = withContext(Dispatchers.Default) { Grains(across, down, grain, { x, y -> from.at(x, y, across / down) }, { x, y -> to.at(x, y, across / down) }) }
+    }
+    if (mix != null) LaunchedEffect(mix) {
         while (true) withFrameNanos {
             progress = mix.progress()
-            if (grainy && progress > 0 && pace.isSlow(it)) {
-                tooSlow = true
-                grainy = false
+            if (progress > 0 && progress < 1) pace.frame(it)
+        }
+    }
+
+    SkipSwipe(ui, modifier, slides = mix == null) { song ->
+        Box(Modifier.clipToBounds().drawWithContent {
+            drawContent()
+            if (mix != null) drawIntoCanvas {
+                old?.let { old -> it.nativeCanvas.drawLeaving(old, size.width, size.height, progress) }
+                grains?.let { grains ->
+                    grains.place(progress, pace.share)
+                    grains.draw(it.nativeCanvas)
+                }
             }
+        }) {
+            // The new cover waits until the old one is there to be drawn over it, or it would flash.
+            Cover((if (mix == null) song else if (old == null) mix.from else mix.to)?.artwork, width, shape = RectangleShape, height = height)
         }
-    }
-    val covers by produceState<Pair<Bitmap, Bitmap>?>(null, mix) {
-        value = coverBitmap(context, mix.from.artwork ?: return@produceState, 160, 160)?.let { from ->
-            mix.to.artwork?.let { coverBitmap(context, it, 160, 160) }?.let { from to it }
-        }
-    }
-    val mask = remember { Bitmap.createBitmap(MASK, MASK, Bitmap.Config.ARGB_8888) }
-    val pixels = remember { IntArray(MASK * MASK) }
-    Box(Modifier.drawWithCache {
-        val grains = covers?.takeIf { grainy }?.let { (from, to) ->
-            Grains(size.width, size.height, 3.dp.toPx(), { x, y -> from.at(x, y, size.width / size.height) }, { x, y -> to.at(x, y, size.width / size.height) })
-        }
-        onDrawWithContent {
-            drawContent()
-            grains?.place(progress)
-            grains?.let { drawIntoCanvas { canvas -> it.draw(canvas.nativeCanvas) } }
-        }
-    }) {
-        Box(Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
-            drawContent()
-            for (i in pixels.indices) pixels[i] = (gone(progress, (i % MASK + 0.5f) / MASK, (i / MASK + 0.5f) / MASK) * 255).toInt() shl 24
-            mask.setPixels(pixels, 0, MASK, 0, 0, MASK, MASK)
-            drawImage(mask.asImageBitmap(), dstSize = IntSize(size.width.toInt() + 1, size.height.toInt() + 1), blendMode = BlendMode.DstOut)
-        }) { old() }
     }
 }
 
-/** Drawn small and stretched, because the wave between the covers is soft anyway. */
+/** Scales and crops a cover to fill the space, like on screen. */
+private fun Bitmap.filling(across: Float, down: Float) = Matrix().apply {
+    val scale = maxOf(across / width, down / height)
+    setScale(scale, scale)
+    postTranslate((across - width * scale) / 2, (down - height * scale) / 2)
+}
+
+/** Draws the old cover where the wave hasn't been yet, straight onto the new one. */
+private fun Canvas.drawLeaving(old: Bitmap, across: Float, down: Float, progress: Float) {
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    // Before Android 10 the graphics chip can't do the wave or the grains, so there it just fades.
+    if (Build.VERSION.SDK_INT < 29) {
+        paint.alpha = ((1 - progress.coerceIn(0f, 1f)) * 255).toInt()
+        return drawBitmap(old, old.filling(across, down), paint)
+    }
+    // Small and stretched, because the wave is soft anyway. A new one each frame, because a shader may keep showing the old pixels of a changed picture.
+    val pixels = IntArray(MASK * MASK) { ((1 - gone(progress, maskWave[it])) * 255).toInt() shl 24 }
+    val mask = BitmapShader(Bitmap.createBitmap(pixels, MASK, MASK, Bitmap.Config.ARGB_8888), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    mask.setLocalMatrix(Matrix().apply { setScale(across / MASK, down / MASK) })
+    val cover = BitmapShader(old, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+    cover.setLocalMatrix(old.filling(across, down))
+    paint.shader = ComposeShader(cover, mask, PorterDuff.Mode.DST_IN)
+    drawRect(0f, 0f, across, down, paint)
+}
+
 private const val MASK = 48
+private val maskWave = FloatArray(MASK * MASK) { wave((it % MASK + 0.5f) / MASK, (it / MASK + 0.5f) / MASK) }
 
 /** The colour under a place from 0 to 1 on a cover, which is cropped to [shape] like on screen. */
 private fun Bitmap.at(x: Float, y: Float, shape: Float): Int {
@@ -131,23 +156,30 @@ private fun Bitmap.at(x: Float, y: Float, shape: Float): Int {
     return getPixel((u * width).toInt().coerceIn(0, width - 1), (v * height).toInt().coerceIn(0, height - 1))
 }
 
-/** Set once this phone can't draw the grains smoothly. From then on a plain soft wave swaps the covers. Before Android 10 the graphics chip can't draw them at all. */
-private var tooSlow = Build.VERSION.SDK_INT < 29
+/** One for every mix, so the next one starts with what this phone can do. Main thread only. */
+private val pace = Pace(if (Build.VERSION.SDK_INT < 29) 0f else 1f)
 
-/** Tells from the time between frames when a phone falls behind. */
-internal class Pace {
+/** How big a [share] of the grains to draw. It starts low, grows while frames are on time, and halves for good when they aren't. */
+internal class Pace(private var most: Float = 1f) {
+    var share = most * 0.35f
+        private set
+    private var aim = share
     private var last = 0L
     private var frames = 0
-    private var total = 0L
+    private var late = 0
 
-    /** True when the last 30 frames came slower than 36 a second. One hiccup isn't enough. */
-    fun isSlow(nanos: Long): Boolean {
-        val took = nanos - last
+    fun frame(nanos: Long) {
+        if (nanos - last > 21_000_000) late++
         last = nanos
-        if (took > 250_000_000) return false // the first frame, or Luna was in the background
-        total += took
-        if (++frames < 30) return false
-        return (total > 30 * 28_000_000L).also { frames = 0; total = 0 }
+        share = if (abs(aim - share) < 0.01f) aim else share + (aim - share) * 0.1f // so grains don't pop in
+        if (++frames < 15) return
+        if (late >= 5) { // one hiccup isn't enough
+            most = (aim / 2).takeIf { it > 0.1f } ?: 0f
+            share = most
+            aim = most
+        } else aim = minOf(most, aim + 0.25f)
+        frames = 0
+        late = 0
     }
 }
 

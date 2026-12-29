@@ -44,12 +44,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -84,12 +81,12 @@ fun PlayerScreen(ui: PlayerUi, onClose: () -> Unit) {
             val sideways = maxWidth > maxHeight
             if (sideways) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    PlayerCover(ui, Modifier.weight(1f))
+                    PlayerCover(ui, tint.sky, Modifier.weight(1f))
                     Column(Modifier.weight(1f).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Right)).navigationBarsPadding()) { Controls(ui, song, tint, true) { queueOpen = true } }
                 }
             } else {
                 Column(Modifier.navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    PlayerCover(ui, Modifier.weight(1f))
+                    PlayerCover(ui, tint.sky, Modifier.weight(1f))
                     Controls(ui, song, tint, false) { queueOpen = true }
                 }
             }
@@ -175,15 +172,17 @@ private const val CLOSE_AFTER = 300f
 
 /** The cover runs edge to edge and fades into the screen. */
 @Composable
-private fun PlayerCover(ui: PlayerUi, modifier: Modifier) = BoxWithConstraints(modifier.fillMaxWidth(), Alignment.TopCenter) {
+private fun PlayerCover(ui: PlayerUi, sky: Color, modifier: Modifier) = BoxWithConstraints(modifier.fillMaxWidth(), Alignment.TopCenter) {
     val width = maxWidth
     val height = minOf(maxHeight, width * 1.12f) // taller would cut too much off a square cover's sides
-    MixingCover(
-        ui, Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    // Fades into the page's colour. Fading the cover itself would need a layer of its own, which costs more than all the rest.
+    MixingCover(ui, width, height, Modifier.drawWithCache {
+        val fade = Brush.verticalGradient(0f to sky.copy(alpha = 0f), 1f to sky, startY = size.height * 0.68f)
+        onDrawWithContent {
             drawContent()
-            drawRect(Brush.verticalGradient(0.68f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
-        },
-    ) { Cover(it, width, shape = RectangleShape, height = height) }
+            drawRect(fade, Offset(0f, size.height * 0.68f))
+        }
+    })
 }
 
 /**

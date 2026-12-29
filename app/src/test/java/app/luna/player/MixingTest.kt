@@ -1,32 +1,36 @@
 package app.luna.player
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MixingTest {
     @Test
     fun `both covers are clean before and after a mix`() {
-        val grains = Grains(1080f, 1210f, 8f, { _, _ -> 0 }, { _, _ -> 0 })
+        val grains = Grains(1080f, 1210f, 12f, { _, _ -> 0 }, { _, _ -> 0 })
         for ((progress, old) in listOf(0f to 0f, 1f to 1f)) {
-            for (i in 0..100) assertEquals(old, gone(progress, i % 10 / 9f, i / 100f))
-            grains.place(progress)
+            for (i in 0..100) assertEquals(old, gone(progress, i / 100f))
+            grains.place(progress, 1f)
             assertEquals(0, grains.count)
         }
-        grains.place(0.5f)
-        assertTrue("${grains.count} grains", grains.count in 5_000..40_000)
+        grains.place(0.5f, 1f)
+        val all = grains.count
+        assertTrue("$all grains", all in 2_000..8_000)
+        grains.place(0.5f, 0.5f)
+        assertTrue(grains.count < all * 0.6f)
     }
 
     @Test
-    fun `only a phone that stays slow loses the grains`() {
-        fun slow(vararg milliseconds: Long): Boolean {
+    fun `a phone draws as many grains as it can keep up with`() {
+        fun share(vararg milliseconds: Long): Float {
             val pace = Pace()
             var now = 9_000_000_000
-            return milliseconds.any { now += it * 1_000_000; pace.isSlow(now) }
+            milliseconds.forEach { now += it * 1_000_000; pace.frame(now) }
+            return pace.share
         }
-        assertFalse(slow(*LongArray(90) { 16 }))
-        assertFalse(slow(*LongArray(90) { if (it == 40) 200 else 16 }))
-        assertTrue(slow(*LongArray(90) { 40 }))
+        assertEquals(0.35f, Pace().share)
+        assertEquals(1f, share(*LongArray(150) { 16 }))
+        assertEquals(1f, share(*LongArray(150) { if (it == 40) 200 else 16 }))
+        assertEquals(0f, share(*LongArray(150) { 40 }))
     }
 }

@@ -18,6 +18,7 @@ import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
+import coil3.size.Scale
 import coil3.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -63,11 +64,11 @@ private suspend fun coverTint(context: Context, url: String): Tint? {
     }
 }
 
-/** A cover's pixels to read colours from, about [size] wide. */
-internal suspend fun coverBitmap(context: Context, url: String, download: Int, size: Int): Bitmap? {
+/** A cover as a picture of about [size]. One kept [onChip] draws without copying, but its colours can't be read. */
+internal suspend fun coverBitmap(context: Context, url: String, download: Int, size: Int, onChip: Boolean = false): Bitmap? {
     // The small one loads fast. Offline there is only the size kept with downloads.
     for (pixels in listOf(download, KEPT_COVER)) {
-        val request = ImageRequest.Builder(context).data(coverAt(url, pixels)).size(size).allowHardware(false).build()
+        val request = ImageRequest.Builder(context).data(coverAt(url, pixels)).size(size).scale(Scale.FILL).allowHardware(onChip).build()
         val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image ?: continue
         return withContext(Dispatchers.Default) { image.toBitmap() }
     }

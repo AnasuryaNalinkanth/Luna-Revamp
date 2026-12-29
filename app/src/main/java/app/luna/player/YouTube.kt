@@ -73,6 +73,7 @@ object YouTube {
 
     private val streams = ConcurrentHashMap<Pair<String, AudioQuality>, ExtractedStream>()
     private val rejected = ConcurrentHashMap<String, Set<String>>()
+    val refusals = Refusals()
 
     suspend fun searchSongs(query: String): List<Song> =
         tube.searchPage(query, SearchFilter.SONGS).items.filterIsInstance<SongItem>().map { it.toSong() }
@@ -183,13 +184,18 @@ object YouTube {
     /** An audio-only stream, reused until its link is about to expire. */
     suspend fun stream(videoId: String, quality: AudioQuality): ExtractedStream {
         streams[videoId to quality]?.takeIf { s -> s.expiresAt?.let { it - Clock.System.now() > 5.minutes } ?: false }?.let { return it }
+        if (refusals.isPaused()) throw YouTubeRefuses()
         val started = System.nanoTime()
+        val used = session
         val stream = try {
             extract(videoId, quality)
         } catch (e: Exception) {
             rejected.remove(videoId) // start fresh next time, or a song could stay blocked until Luna restarts
-            throw e
+            if (!needsAccount(e) || !refusals.refused(videoId)) throw e
+            renew(used) // in case it is only this visitor
+            throw YouTubeRefuses()
         }
+        refusals.answered()
         Log.i("LunaYouTube", "stream from ${stream.clientName} ${stream.codecs} ${stream.bitrate} in ${(System.nanoTime() - started) / 1_000_000} ms")
         streams[videoId to quality] = stream
         return stream

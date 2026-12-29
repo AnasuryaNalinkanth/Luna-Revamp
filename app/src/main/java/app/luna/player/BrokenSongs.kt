@@ -31,6 +31,9 @@ object BrokenSongs {
 
     fun markPlayed(songId: String) = _failed.update { it - songId }
 
+    /** YouTube was refusing everything, so the songs that failed may be fine. */
+    fun clearFailed() { _failed.value = emptyMap() }
+
     /** Plays [videoId] whenever [songId] is asked for. Null goes back to the original. */
     fun fix(songId: String, videoId: String?) {
         _fixes.update { if (videoId == null) it - songId else it + (songId to videoId) }

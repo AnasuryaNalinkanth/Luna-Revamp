@@ -69,7 +69,7 @@ class PlaybackService : MediaSessionService() {
         // Each retry can take 10 seconds, which is only silence when there is no internet to retry on.
         val retries = object : DefaultLoadErrorHandlingPolicy() {
             override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo) =
-                if (hasInternet()) super.getRetryDelayMsFor(loadErrorInfo) else C.TIME_UNSET
+                loadErrorInfo.exception.let { if (hasInternet() && !isRefusal(it) && !needsAccount(it)) super.getRetryDelayMsFor(loadErrorInfo) else C.TIME_UNSET }
         }
         val sources = ProgressiveMediaSource.Factory(songSource()).setLoadErrorHandlingPolicy(retries)
         player = ExoPlayer.Builder(this, sources)
@@ -99,6 +99,8 @@ class PlaybackService : MediaSessionService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 justChosen = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
                 if (justChosen) failuresInARow = 0
+                // Next on the lock screen only moves on, and would leave the last song's error up.
+                if (player.playerError != null && player.playWhenReady) player.prepare()
             }
 
             private fun onSongHeard() {
@@ -112,12 +114,15 @@ class PlaybackService : MediaSessionService() {
 
             override fun onPlayerError(error: PlaybackException) {
                 // A song the listener picked shows its error. Otherwise the music carries on with what is on the phone.
+                val refused = isRefusal(error)
                 val noConnection = isConnectionFailure(error) || !hasInternet()
-                if (!noConnection) player.currentMediaItem?.let { BrokenSongs.markFailed(it.mediaId, error.cause?.message ?: error.errorCodeName) }
+                if (refused) BrokenSongs.clearFailed()
+                else if (!noConnection) player.currentMediaItem?.let { BrokenSongs.markFailed(it.mediaId, error.cause?.message ?: error.errorCodeName) }
                 failuresInARow++
                 resumeUntil = if (hasInternet()) 0 else SystemClock.elapsedRealtime() + 60_000
                 if (justChosen || !player.playWhenReady) return
                 when {
+                    refused -> playNextDownloaded()
                     // The internet left and came back while the loaded part played, so load the rest. Once, in case it only looks back.
                     noConnection && hasInternet() && failuresInARow == 1 -> player.prepare()
                     noConnection -> playNextDownloaded()

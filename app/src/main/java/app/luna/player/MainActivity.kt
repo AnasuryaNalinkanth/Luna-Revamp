@@ -2,6 +2,7 @@ package app.luna.player
 
 import android.content.Intent
 import android.os.Bundle
+import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -116,6 +117,11 @@ private fun App() {
         }
     }
 
+    val refusing = YouTube.refusals.askAgainAt.collectAsStateWithLifecycle().value != null
+    LaunchedEffect(refusing) {
+        if (refusing) messages.showSnackbar("YouTube is refusing songs right now. Your downloads still play.")
+    }
+
     CompositionLocalProvider(LocalLuna provides luna) {
         BackHandler(navigation.canGoBack) { go(navigation.back()) }
         val pages = rememberSaveableStateHolder()
@@ -179,5 +185,14 @@ fun Messages(state: SnackbarHostState) = SnackbarHost(state) {
 }
 
 @Composable
-fun errorText(song: Song) =
-    BrokenSongs.failed.collectAsStateWithLifecycle().value[song.id]?.let { "Couldn't play this song: $it" } ?: "No internet connection"
+fun errorText(song: Song): String {
+    val problem = BrokenSongs.failed.collectAsStateWithLifecycle().value[song.id]
+    val askAgainAt = YouTube.refusals.askAgainAt.collectAsStateWithLifecycle().value
+    val time = DateFormat.getTimeFormat(LocalContext.current)
+    return when {
+        problem != null -> "Couldn't play this song: $problem"
+        // A minute later, because the time is shown without its seconds.
+        askAgainAt != null -> "YouTube is refusing songs right now. Try again at ${time.format(askAgainAt + 60_000)}."
+        else -> "No internet connection"
+    }
+}

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- From Android 12 on. Only what is listed is copied. Keep it the same as backup_before_12.xml.
+     The sign-in must stay out, because its key can't leave the phone. So must exoplayer_internal.db, or downloads would show without their files. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="database" path="library.db" />
+        <include domain="database" path="library.db-wal" />
+        <include domain="database" path="library.db-journal" />
+        <include domain="sharedpref" path="settings.xml" />
+        <include domain="sharedpref" path="fixes.xml" />
+        <include domain="file" path="damaged" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="library.db" />
+        <include domain="database" path="library.db-wal" />
+        <include domain="database" path="library.db-journal" />
+        <include domain="sharedpref" path="settings.xml" />
+        <include domain="sharedpref" path="fixes.xml" />
+        <include domain="file" path="damaged" />
+    </device-transfer>
+</data-extraction-rules>

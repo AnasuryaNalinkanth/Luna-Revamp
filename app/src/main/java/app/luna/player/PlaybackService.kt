@@ -69,7 +69,7 @@ class PlaybackService : MediaSessionService() {
         // Each retry can take 10 seconds, which is only silence when there is no internet to retry on.
         val retries = object : DefaultLoadErrorHandlingPolicy() {
             override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo) =
-                loadErrorInfo.exception.let { if (hasInternet() && !isRefusal(it) && !needsAccount(it)) super.getRetryDelayMsFor(loadErrorInfo) else C.TIME_UNSET }
+                loadErrorInfo.exception.let { if (hasInternet() && !isRefusal(it) && !needsAccount(it) && !isChanged(it)) super.getRetryDelayMsFor(loadErrorInfo) else C.TIME_UNSET }
         }
         val sources = ProgressiveMediaSource.Factory(songSource()).setLoadErrorHandlingPolicy(retries)
         player = ExoPlayer.Builder(this, sources)
@@ -115,10 +115,13 @@ class PlaybackService : MediaSessionService() {
             override fun onPlayerError(error: PlaybackException) {
                 // A song the listener picked shows its error. Otherwise the music carries on with what is on the phone.
                 val refused = isRefusal(error)
+                val changed = isChanged(error)
                 val noConnection = isConnectionFailure(error) || !hasInternet()
                 if (refused) BrokenSongs.clearFailed()
-                else if (!noConnection) player.currentMediaItem?.let { BrokenSongs.markFailed(it.mediaId, error.cause?.message ?: error.errorCodeName) }
+                else if (!noConnection && !changed) player.currentMediaItem?.let { BrokenSongs.markFailed(it.mediaId, error.cause?.message ?: error.errorCodeName) }
                 failuresInARow++
+                // Starting over from here plays the file YouTube has now. If that keeps happening, something else is wrong.
+                if (changed && failuresInARow < BrokenSongs.MAX_SKIPS) return player.prepare()
                 resumeUntil = if (hasInternet()) 0 else SystemClock.elapsedRealtime() + 60_000
                 if (justChosen || !player.playWhenReady) return
                 when {

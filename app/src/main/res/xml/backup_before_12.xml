@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- See backup.xml. -->
+<full-backup-content>
+    <include domain="database" path="library.db" />
+    <include domain="database" path="library.db-wal" />
+    <include domain="database" path="library.db-journal" />
+    <include domain="sharedpref" path="settings.xml" />
+    <include domain="sharedpref" path="fixes.xml" />
+    <include domain="file" path="damaged" />
+</full-backup-content>

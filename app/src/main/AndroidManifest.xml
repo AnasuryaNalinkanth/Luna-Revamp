@@ -9,7 +9,9 @@
 
     <application
         android:name=".LunaApp"
-        android:allowBackup="false"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/backup"
+        android:fullBackupContent="@xml/backup_before_12"
         android:icon="@mipmap/ic_launcher"
         android:label="Luna"
         android:theme="@style/Theme.Luna">

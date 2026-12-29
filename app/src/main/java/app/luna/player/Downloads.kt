@@ -10,6 +10,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.offline.Download
@@ -59,6 +60,10 @@ object Downloads {
     lateinit var cache: Cache
         private set
 
+    /** What was streamed lately. Apart from the downloads, because this one throws the oldest away by itself and may hold half a song. */
+    lateinit var streamed: Cache
+        private set
+
     private val scope = MainScope()
     private val _songs = MutableStateFlow<Map<String, SongDownload>>(emptyMap())
 
@@ -68,6 +73,7 @@ object Downloads {
     fun init(context: Context) {
         val database = StandaloneDatabaseProvider(context)
         cache = SimpleCache(File(context.filesDir, "downloads"), NoOpCacheEvictor(), database)
+        streamed = SimpleCache(File(context.cacheDir, "songs"), LeastRecentlyUsedCacheEvictor(STREAMED_BYTES), database)
         manager = DownloadManager(context, database, cache, YouTubeDataSource.Factory(cache), Executors.newFixedThreadPool(2))
         manager.maxParallelDownloads = 2
         manager.addListener(object : DownloadManager.Listener {
@@ -96,6 +102,8 @@ object Downloads {
     /** Safe on any thread. False for a download of the version a fix has since replaced. */
     fun isDone(uri: Uri) = manager.downloadIndex.getDownload(uri.schemeSpecificPart.substringBefore('/'))
         ?.let { it.state == Download.STATE_COMPLETED && it.request.uri == uri } == true
+
+    private const val STREAMED_BYTES = 500L * 1024 * 1024
 
     /** Call on the main thread. Progress has no callback, so the screen calls this while something is downloading. */
     fun refresh() {

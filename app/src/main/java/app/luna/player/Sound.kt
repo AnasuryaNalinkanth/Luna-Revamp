@@ -187,7 +187,8 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
 
 /** Lets Android's decoder read a song through Luna's own source, a piece at a time. */
 @OptIn(UnstableApi::class)
-private class Pieces(private val source: DataSource.Factory, private val uri: Uri) : MediaDataSource() {
+private class Pieces(source: DataSource.Factory, private val uri: Uri) : MediaDataSource() {
+    private val data = source.createDataSource() // only one, because it sticks to one version of the song
     private val kept = HashMap<Long, ByteArray>()
 
     /** Why the last read failed. Android keeps that to itself and acts as if the song ended there. */
@@ -195,7 +196,7 @@ private class Pieces(private val source: DataSource.Factory, private val uri: Ur
 
     val fetched get() = kept.values.sumOf { it.size }
 
-    private val total by lazy { source.createDataSource().run { try { open(DataSpec(this@Pieces.uri)) } finally { close() } } }
+    private val total by lazy { try { data.open(DataSpec(uri)) } finally { data.close() } }
 
     private fun <T> noted(read: () -> T): T = try { read() } catch (e: IOException) { failure = e; throw e }
 
@@ -212,7 +213,6 @@ private class Pieces(private val source: DataSource.Factory, private val uri: Ur
 
     private fun fetch(from: Long): ByteArray {
         val bytes = ByteArray(minOf(PIECE, total - from).toInt())
-        val data = source.createDataSource()
         try {
             data.open(DataSpec(uri, from, bytes.size.toLong()))
             var done = 0

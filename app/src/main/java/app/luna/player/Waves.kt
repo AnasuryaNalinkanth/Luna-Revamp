@@ -6,7 +6,6 @@ import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.edit
-import com.metrolist.innertubex.extraction.AudioQuality
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -20,7 +19,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.io.IOException
-import java.nio.ByteBuffer
 import java.util.stream.Collectors
 import java.util.stream.IntStream
 import kotlin.math.PI
@@ -141,7 +139,7 @@ object Waves {
 
     /** Where the music ends, before silence or the last of a fade. Listens to only the end of a song that is new. */
     suspend fun endOf(id: String): Double = saved(key(id))?.endMs ?: runInterruptible(Dispatchers.IO) {
-        SoundReader(songSource(AudioQuality.LOW), songUri(id)).use { loudPart(it.read(it.lengthMs - 35_000, 35_000)).second }
+        SoundReader(songSource(), songUri(id)).use { loudPart(it.read(it.lengthMs - 35_000, 35_000)).second }
     }
 
     /** What is already known of a song: all of it, or else its start. */
@@ -152,32 +150,12 @@ object Waves {
         known(id) ?: run {
             val began = SystemClock.elapsedRealtime()
             val sound = runInterruptible(Dispatchers.IO) {
-                SoundReader(songSource(AudioQuality.LOW), songUri(id)).use { reader ->
+                SoundReader(songSource(), songUri(id)).use { reader ->
                     reader.read(0, START_MS).also { Log.d("LunaMix", "Read the start of $id, ${reader.fetched / 1024} KB in ${SystemClock.elapsedRealtime() - began} ms") }
                 }
             }
-            withContext(Dispatchers.Default) { wave(sound) }.also {
-                save(key(id) + START, it)
-                withContext(Dispatchers.IO) { keep(sound, soundFile(key(id))) }
-            }
+            withContext(Dispatchers.Default) { wave(sound) }.also { save(key(id) + START, it) }
         }
-    }
-
-    private fun soundFile(key: String) = File(folder, file(key).name + SOUND)
-
-    /** Keeps the sound of a start, so it isn't fetched again if the song is chosen. Only the newest few, at 1.7 MB each. */
-    private fun keep(sound: Sound, file: File) {
-        val bytes = ByteBuffer.allocate(12 + sound.samples.size * 2).putInt(sound.rate).putDouble(sound.startMs)
-        for (sample in sound.samples) bytes.putShort((sample * 32767).toInt().coerceIn(-32768, 32767).toShort())
-        file.writeBytes(bytes.array())
-        folder.listFiles { it -> it.name.endsWith(SOUND) }?.sortedByDescending { it.lastModified() }?.drop(12)?.forEach { it.delete() }
-    }
-
-    private fun kept(file: File): Sound? {
-        if (!file.isFile) return null
-        val bytes = ByteBuffer.wrap(file.readBytes())
-        val (rate, startMs) = bytes.getInt() to bytes.getDouble()
-        return Sound(FloatArray(bytes.remaining() / 2) { bytes.getShort() / 32768f }, rate, startMs)
     }
 
     private suspend fun save(key: String, wave: Wave) = withContext(Dispatchers.IO) {
@@ -190,10 +168,7 @@ object Waves {
     suspend fun of(id: String): Wave = turn.withLock {
         val uri = songUri(id)
         val key = key(id)
-        val wave = saved(key) ?: listen(uri, withContext(Dispatchers.IO) { kept(soundFile(key)) }).also {
-            save(key, it)
-            soundFile(key).delete()
-        }
+        val wave = saved(key) ?: listen(uri).also { save(key, it) }
         val steady = wave.bars.filter { it.strength >= STEADY }
         if (steady.isNotEmpty()) steady[steady.size / 2].bpm.roundToInt().let { bpm ->
             _tempos.value += key to bpm
@@ -203,20 +178,19 @@ object Waves {
     }
 
     private const val START = ".start"
-    private const val SOUND = ".sound"
 
-    private suspend fun listen(uri: Uri, start: Sound?): Wave = coroutineScope {
+    private suspend fun listen(uri: Uri): Wave = coroutineScope {
         val began = SystemClock.elapsedRealtime()
-        // The smallest version is plenty to draw and find beats in, and spares data.
-        fun reader() = SoundReader(songSource(AudioQuality.LOW), uri)
+        // The version that also plays, so it is fetched only once, and both have the same clock.
+        val source = songSource()
+        fun reader() = SoundReader(source, uri)
         val length = runInterruptible(Dispatchers.IO) { reader().use { it.lengthMs } }
         if (length > LONGEST_MS) throw TooLong()
         // Decoding mostly waits on Android's media service, so several parts at once take little longer than one.
-        val from = if (start != null && length > START_MS * 2) START_MS else 0
-        val each = (length - from) / PARTS + 1
-        val parts = List(PARTS) { part -> async { runInterruptible(Dispatchers.IO) { reader().use { it.read(from + part * each, each) } } } }.awaitAll()
+        val each = length / PARTS + 1
+        val parts = List(PARTS) { part -> async { runInterruptible(Dispatchers.IO) { reader().use { it.read(part * each, each) } } } }.awaitAll()
         val read = SystemClock.elapsedRealtime()
-        val wave = withContext(Dispatchers.Default) { wave(joined(if (from > 0) listOf(start!!) + parts else parts, length)) }
+        val wave = withContext(Dispatchers.Default) { wave(joined(parts, length)) }
         Log.d("LunaMix", "Read a song in ${read - began} ms and heard its beats in ${SystemClock.elapsedRealtime() - read} ms")
         wave
     }

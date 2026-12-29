@@ -5,26 +5,25 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.Cache
-import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.ContentMetadataMutations
 import com.metrolist.innertubex.extraction.AudioQuality
+import com.metrolist.innertubex.extraction.ExtractedStream
 import kotlinx.coroutines.runBlocking
 import java.io.IOException
 
 /**
  * Plays the addresses made by [songUri]. The YouTube link is looked up when bytes are needed, so queued songs never hold stale links.
  * Bytes are requested in pieces because YouTube slows down or refuses open-ended requests.
- * [downloads] is set only when the bytes are being saved. [wanted] overrules the listener's quality setting.
+ * [downloads] is set only when the bytes are being saved for good. [version] is the only file whose bytes will do.
  */
 @OptIn(UnstableApi::class)
-class YouTubeDataSource(private val http: HttpDataSource, private val downloads: Cache? = null, wanted: AudioQuality? = null) : BaseDataSource(true) {
-    /** Fixed for as long as this song is open, because another quality is another file. */
-    private val quality = wanted ?: Settings.now.value.run { if (downloads == null) streaming else downloading }
+class YouTubeDataSource(private val http: HttpDataSource, private val quality: AudioQuality, private val downloads: Cache? = null, private val version: String? = null) : BaseDataSource(true) {
     private var opened: Uri? = null
     private var spec: DataSpec? = null
     private var position = 0L
@@ -35,17 +34,10 @@ class YouTubeDataSource(private val http: HttpDataSource, private val downloads:
     override fun open(dataSpec: DataSpec): Long {
         val videoId = videoIn(dataSpec.uri.schemeSpecificPart)
         transferInitializing(dataSpec)
-        val stream = try {
-            runBlocking { YouTube.stream(videoId, quality) }
-        } catch (e: InterruptedException) {
-            throw java.io.InterruptedIOException()
-        } catch (e: IOException) {
-            throw e
-        } catch (e: Exception) {
-            throw IOException(e.message, e)
-        }
-        val total = stream.contentLengthBytes ?: throw IOException("YouTube did not give the song's size")
-        downloads?.let { keepOneEncoding(it, dataSpec.key ?: dataSpec.uri.toString(), "${stream.itag}/$total") }
+        val stream = lookUp(videoId, quality)
+        val total = stream.contentLengthBytes!!
+        if (version != null && stream.version != version) throw SongChanged()
+        downloads?.let { keepOneEncoding(it, dataSpec.key ?: dataSpec.uri.toString(), stream.version) }
         spec = dataSpec.buildUpon().setUri(stream.audioUrl).setHttpRequestHeaders(stream.headers).build()
         pieceSize = stream.rangeChunkSizeBytes.coerceAtLeast(64 * 1024)
         position = dataSpec.position
@@ -102,9 +94,10 @@ class YouTubeDataSource(private val http: HttpDataSource, private val downloads:
         opened = null
     }
 
-    class Factory(private val downloads: Cache? = null, private val wanted: AudioQuality? = null) : androidx.media3.datasource.DataSource.Factory {
+    /** For downloads. */
+    class Factory(private val downloads: Cache) : DataSource.Factory {
         private val http = DefaultHttpDataSource.Factory()
-        override fun createDataSource() = YouTubeDataSource(http.createDataSource(), downloads, wanted)
+        override fun createDataSource() = YouTubeDataSource(http.createDataSource(), Settings.now.value.downloading, downloads)
     }
 
     private companion object {
@@ -115,10 +108,16 @@ class YouTubeDataSource(private val http: HttpDataSource, private val downloads:
 /** Length of the next request: at most [pieceSize], and never past [end]. */
 internal fun pieceAt(position: Long, end: Long, pieceSize: Long): Long = minOf(pieceSize, end - position)
 
-/** Finished downloads come from the phone. Anything else streams, and streaming never touches the saved files. */
-@OptIn(UnstableApi::class)
-fun songSource(wanted: AudioQuality? = null): CacheDataSource.Factory = CacheDataSource.Factory()
-    .setCache(Downloads.cache)
-    .setUpstreamDataSourceFactory(YouTubeDataSource.Factory(wanted = wanted))
-    .setCacheWriteDataSinkFactory(null)
-    .setCacheKeyFactory { if (Downloads.isDone(it.uri)) it.uri.toString() else "stream" }
+/** YouTube's answer for a song, which always has a size. */
+internal fun lookUp(videoId: String, quality: AudioQuality): ExtractedStream = try {
+    runBlocking { YouTube.stream(videoId, quality) }
+} catch (e: InterruptedException) {
+    throw java.io.InterruptedIOException()
+} catch (e: IOException) {
+    throw e
+} catch (e: Exception) {
+    throw IOException(e.message, e)
+}.also { if (it.contentLengthBytes == null) throw IOException("YouTube did not give the song's size") }
+
+/** Which file this is. Two with the same kind of sound and the same size are the same one. */
+internal val ExtractedStream.version get() = "$itag/$contentLengthBytes"

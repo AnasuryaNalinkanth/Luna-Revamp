@@ -27,6 +27,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -139,17 +141,16 @@ private val heat = IntArray(64) {
 
 private fun emberAt(ahead: Float) = if (ahead >= GLOW) 0 else heat[(ahead.coerceAtLeast(0f) / GLOW * 63).toInt()]
 
-/** Counts from 0 to 1 over and over, for [glows]. */
+/** Counts from 0 to 1 over and over, for [lightAt]. */
 @Composable
-fun rememberGlow() = rememberInfiniteTransition("glow").animateFloat(0f, 1f, infiniteRepeatable(tween(2400, easing = LinearEasing)), "glow")
+fun rememberLight() = rememberInfiniteTransition("light").animateFloat(0f, 1f, infiniteRepeatable(tween(2600, easing = LinearEasing)), "light")
 
-/** Pulsing white lights that run along a progress bar. */
-fun DrawScope.glows(time: Float) = repeat(3) {
-    val along = (time + it / 3f) % 1
-    val pulse = 0.7f + 0.3f * sin(2 * PI * (time * 3 + it / 3f)).toFloat()
-    val strength = pulse * sqrt(sin(PI * along)).toFloat() // none pops up or vanishes at the ends
-    val radius = 22.dp.toPx() * pulse
-    val centre = Offset(size.width * along, size.height / 2)
-    val light = Brush.radialGradient(0f to Color.White.copy(alpha = strength), 0.2f to Color.White.copy(alpha = 0.8f * strength), 0.45f to Color.White.copy(alpha = 0.25f * strength), 1f to Color.Transparent, center = centre, radius = radius)
-    drawCircle(light, radius, centre)
+/** One soft band of white light passing through a bar from left to right. It enters and leaves out of sight. */
+fun DrawScope.lightAt(time: Float) {
+    val half = size.width * 0.3f
+    val centre = -half + time * (size.width + 2 * half)
+    val strength = 0.75f + 0.15f * sin(4 * PI * time).toFloat()
+    // A bell curve, because a straight fade shows an edge where it starts.
+    val stops = Array(13) { it / 12f to Color.White.copy(alpha = strength * exp(-((it - 6) / 2.4f).pow(2))) }
+    drawRect(Brush.horizontalGradient(*stops, startX = centre - half, endX = centre + half))
 }

@@ -20,6 +20,10 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
@@ -285,22 +289,28 @@ private fun SeekBar(ui: PlayerUi, tint: Tint, modifier: Modifier) {
     var dragged by remember { mutableStateOf<Float?>(null) }
     val duration = ui.player.duration.takeIf { it > 0 } // unknown until the song loads
     val at = dragged?.let { (it * (duration ?: 0)).toLong() } ?: position
-    val colors = SliderDefaults.colors(thumbColor = tint.moon, activeTrackColor = tint.moon, inactiveTrackColor = tint.raised)
+    val thick by animateDpAsState(if (dragged == null) 14.dp else 22.dp, label = "bar")
     val mixing = isMixing(ui)
-    val glow = if (mixing) rememberGlow() else null
+    val light = if (mixing) rememberLight() else null
     Column(modifier) {
         val slider = remember { SliderState() }
         slider.value = dragged ?: if (duration == null) 0f else (position.toFloat() / duration).coerceIn(0f, 1f)
         Slider(
-            slider, modifier = Modifier.padding(horizontal = Space.medium), // the line starts half a thumb further in, level with the times
+            slider, modifier = Modifier.padding(horizontal = Space.edge),
             onValueChange = { dragged = it },
             enabled = duration != null,
             onValueChangeFinished = {
                 dragged?.let { ui.player.seekTo((it * (duration ?: 0)).toLong()) }
                 dragged = null
             },
-            thumb = { Box(Modifier.size(16.dp).background(tint.moon, CircleShape)) },
-            track = { SliderDefaults.Track(it, Modifier.height(6.dp).drawWithContent { drawContent(); if (glow != null) glows(glow.value) }, colors = colors, thumbTrackGapSize = 0.dp, drawStopIndicator = {}) },
+            thumb = {},
+            track = {
+                Canvas(Modifier.fillMaxWidth().height(thick).clip(CircleShape).background(tint.raised)) {
+                    // Starts outside the bar, so its round end is whole even in the first seconds.
+                    drawRoundRect(tint.accent, Offset(-size.height, 0f), Size(size.height + size.width * it.value, size.height), CornerRadius(size.height / 2))
+                    if (light != null) lightAt(light.value)
+                }
+            },
         )
         Row(Modifier.fillMaxWidth().padding(horizontal = Space.edge), Arrangement.SpaceBetween) {
             Text(DateUtils.formatElapsedTime(at / 1000), style = MaterialTheme.typography.bodySmall, color = tint.quiet)

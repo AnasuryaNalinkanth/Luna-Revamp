@@ -1,5 +1,6 @@
 package app.luna.player
 
+import android.content.Intent
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -38,7 +39,7 @@ enum class SettingsCategory(val group: String, val icon: ImageVector, val title:
     PLAYER("Playback", Icons.Rounded.PlayCircle, "Player", "Broken songs, and playing after you close Luna"),
     SUGGESTIONS("Content", Icons.Rounded.AutoAwesome, "Suggestions", "What Home and similar songs can show"),
     UPDATES("App", Icons.Rounded.SystemUpdate, "Updates", "Your version, and checking for a new one"),
-    ABOUT("App", Icons.Rounded.Info, "About Luna", "Source code and licence"),
+    ABOUT("App", Icons.Rounded.Info, "About Luna", "Source code, licence and the last crash"),
 }
 
 @Composable
@@ -84,7 +85,23 @@ fun SettingsCategoryScreen(category: SettingsCategory) = SettingsPage(category.t
             SettingRow(Icons.AutoMirrored.Rounded.ListAlt, "AI artist list", "From Ammit, with data from Soul Over AI and loved.music (CC BY 4.0) and others", { links.openUri("https://github.com/AnasuryaNalinkanth/Luna-Revamp/blob/main/app/src/main/res/raw/ai_artists.txt") })
         }
         SettingsCategory.UPDATES -> UpdateSettings()
-        SettingsCategory.ABOUT -> SettingRow(Icons.Rounded.Code, "Source code", "Luna is free software under the GPL-3.0", { links.openUri("https://github.com/AnasuryaNalinkanth/Luna-Revamp") })
+        SettingsCategory.ABOUT -> {
+            LastCrash()
+            SettingRow(Icons.Rounded.Code, "Source code", "Luna is free software under the GPL-3.0", { links.openUri("https://github.com/AnasuryaNalinkanth/Luna-Revamp") })
+        }
+    }
+}
+
+/** Only there after a crash. Nothing is sent unless the listener shares it. */
+@Composable
+private fun LastCrash() {
+    val context = LocalContext.current
+    var report by remember { mutableStateOf(Crashes.last(context)) }
+    val text = report ?: return
+    SettingRow(Icons.Rounded.BugReport, "Luna ran into a problem", "Tap to share the report, which helps to fix it", {
+        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null))
+    }) {
+        IconAction(Icons.Rounded.Close, "Delete the report", { Crashes.forget(context); report = null })
     }
 }
 

@@ -45,7 +45,7 @@ object Account {
 
     fun init(context: Context) {
         file = context.getSharedPreferences("account", Context.MODE_PRIVATE)
-        _profile.value = file.getString(PROFILE, null)?.let(lunaJson::decodeFromString)
+        _profile.value = file.getString(PROFILE, null)?.let { readable<Profile>(it) }
         if (file.contains(SESSION)) _state.value = State.SignedIn("Tap to bring in anything new")
     }
 

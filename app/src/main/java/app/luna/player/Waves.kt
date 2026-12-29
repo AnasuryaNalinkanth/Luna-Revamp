@@ -131,7 +131,7 @@ object Waves {
     }
 
     /** A fixed song plays another version, with its own beats. */
-    fun key(id: String): String = songUri(id).schemeSpecificPart
+    fun key(id: String): String = songAddress(id, BrokenSongs.fixes.value[id]).removePrefix("luna:")
 
     private fun file(key: String) = File(folder, "${key.replace('/', '+')}.$VERSION")
 

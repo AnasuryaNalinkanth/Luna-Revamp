@@ -67,8 +67,9 @@ private fun Actions(menu: SongMenu, onClose: () -> Unit, onStep: (Step) -> Unit)
             if (index > 0) action(Icons.Rounded.ArrowUpward, "Move up") { player.move(index, index - 1) }
             if (index < player.queue.lastIndex) action(Icons.Rounded.ArrowDownward, "Move down") { player.move(index, index + 1) }
             action(Icons.Rounded.RemoveCircleOutline, "Remove from queue") {
+                val removed = player.player.getMediaItemAt(index) // it also knows its playlist, which the song doesn't
                 player.player.removeMediaItem(index)
-                luna.say("Removed from the queue") { player.player.addMediaItem(index.coerceAtMost(player.player.mediaItemCount), song.toMediaItem()) }
+                luna.say("Removed from the queue") { player.player.addMediaItem(index.coerceAtMost(player.player.mediaItemCount), removed) }
             }
         } else {
             action(Icons.AutoMirrored.Rounded.PlaylistPlay, "Play next") { player?.playNext(song); luna.say("Plays next", null) }
@@ -171,7 +172,8 @@ private fun applyFix(context: Context, player: androidx.media3.common.Player?, s
     if (player != null) {
         val playing = player.currentMediaItem?.mediaId == song.id
         for (index in 0 until player.mediaItemCount) {
-            if (player.getMediaItemAt(index).mediaId == song.id) player.replaceMediaItem(index, song.toMediaItem())
+            val item = player.getMediaItemAt(index)
+            if (item.mediaId == song.id) player.replaceMediaItem(index, item.withAddress())
         }
         if (playing) {
             player.prepare()

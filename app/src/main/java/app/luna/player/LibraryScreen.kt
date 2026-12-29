@@ -159,6 +159,7 @@ fun PlaylistScreen(id: Long) {
     val reorder = rememberReorder(songs, list)
     BackHandler(moving) { moving = false }
     val tempos by Waves.tempos.collectAsStateWithLifecycle()
+    BrokenSongs.fixes.collectAsStateWithLifecycle().value // read, so the mixes shown follow a fix
     val context = LocalContext.current
     // Listens ahead for the editor and the tempos, but only while this is open, and never on mobile data.
     LaunchedEffect(mix.on, songs) {

@@ -254,7 +254,7 @@ class PlaybackService : MediaSessionService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
         ): ListenableFuture<MutableList<MediaItem>> =
-            Futures.immediateFuture(mediaItems.mapTo(mutableListOf()) { it.buildUpon().setUri(songUri(it.mediaId)).build() })
+            Futures.immediateFuture(mediaItems.mapTo(mutableListOf()) { it.withAddress() })
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session

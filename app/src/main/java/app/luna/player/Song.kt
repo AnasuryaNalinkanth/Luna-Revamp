@@ -89,6 +89,9 @@ fun MediaItem.toSong() = Song(
     mediaMetadata.extras?.getString("albumId"),
 )
 
+/** The same entry of the queue, playing the version its song has now. */
+fun MediaItem.withAddress(): MediaItem = buildUpon().setUri(songUri(mediaId)).build()
+
 private const val SUGGESTED = "suggested"
 
 /** Marks a song Luna queued by itself, which it may then move. */

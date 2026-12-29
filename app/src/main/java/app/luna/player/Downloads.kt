@@ -27,6 +27,12 @@ import java.io.File
 import java.util.concurrent.Executors
 
 class LunaApp : Application() {
+    /** Before everything else, or it would miss the crashes that keep Luna from opening. */
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        Crashes.watch(this)
+    }
+
     override fun onCreate() {
         super.onCreate()
         Settings.init(this)

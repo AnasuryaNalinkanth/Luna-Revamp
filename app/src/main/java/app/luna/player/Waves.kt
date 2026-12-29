@@ -98,7 +98,8 @@ internal fun joined(parts: List<Sound>, lengthMs: Long): Sound {
     val whole = FloatArray((lengthMs * rate / 1000).toInt())
     for (part in parts) {
         val from = (part.startMs * rate / 1000).roundToInt()
-        if (from < whole.size) part.samples.copyInto(whole, from, 0, minOf(part.samples.size, whole.size - from))
+        val skip = (-from).coerceIn(0, part.samples.size) // sound from before 0 is only the encoder starting up
+        if (from < whole.size) part.samples.copyInto(whole, from + skip, skip, minOf(part.samples.size, whole.size - from))
     }
     return Sound(whole, rate, 0.0)
 }
@@ -110,7 +111,7 @@ private class Box<T>(val value: T) // Java's streams do not take nulls
 
 /** Listens to whole songs, one at a time. Everything here can be made again, so it lives in the cache. */
 object Waves {
-    private const val VERSION = 7 // raise it when the analysis changes, so songs are listened to again. Up to 2, a lost connection could cut one short
+    private const val VERSION = 8 // raise it when the analysis changes, so songs are listened to again. Up to 2, a lost connection could cut one short
     private const val PARTS = 4
     private const val START_MS = 76_000L // just enough stretches for a beat to be trusted
     private const val LONGEST_MS = 12 * 60_000L

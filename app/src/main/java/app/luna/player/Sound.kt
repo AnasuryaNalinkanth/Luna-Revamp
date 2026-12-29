@@ -14,7 +14,9 @@ import androidx.media3.datasource.DataSpec
 import java.io.Closeable
 import java.io.IOException
 import java.nio.ByteOrder
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /** Mono sound at about 11 kHz, which is plenty to find beats in. */
 class Sound(val samples: FloatArray, val rate: Int, val startMs: Double)
@@ -22,11 +24,30 @@ class Sound(val samples: FloatArray, val rate: Int, val startMs: Double)
 /** Sound at its full quality, with left and right taking turns. */
 class Stereo(val samples: ShortArray, val rate: Int)
 
+/**
+ * The real time of every frame of AAC sound. An encoder puts [delay] samples of nothing before a song, so the first frame
+ * comes before 0. After a jump Android can take that off twice, which moved all of a song's beats by 74 ms.
+ */
+internal class AacClock(delay: Int, rate: Int, private val firstUs: Long) {
+    val delayUs = delay * 1e6 / rate
+    private val frameUs = 1024 * 1e6 / rate
+
+    /** Frames have a fixed length, so a time that isn't a whole number of them after the first one is off. */
+    fun real(us: Long): Long {
+        fun frames(us: Double) = (us - firstUs) / frameUs
+        fun off(us: Double) = abs(frames(us) - frames(us).roundToInt())
+        val once = us + delayUs
+        val frame = frames(if (off(once) < off(us.toDouble()) - 0.01) once else us.toDouble()).roundToInt()
+        return (frame * frameUs - delayUs).roundToLong()
+    }
+}
+
 /** Decodes stretches of one song, fetching little more than them. Slow, so never use it on the main thread. */
 class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
     private val extractor = MediaExtractor()
     private val pieces = Pieces(source, uri)
     private val format: MediaFormat
+    private val clock: AacClock?
 
     init {
         try {
@@ -35,6 +56,11 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
                 ?: throw IOException("No sound in this song")
             extractor.selectTrack(track)
             format = extractor.getTrackFormat(track)
+            val aac = format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_AAC
+            val delay = if (format.containsKey(MediaFormat.KEY_ENCODER_DELAY)) format.getInteger(MediaFormat.KEY_ENCODER_DELAY) else 0
+            clock = if (aac && delay > 0) AacClock(delay, format.getInteger(MediaFormat.KEY_SAMPLE_RATE), extractor.sampleTime) else null
+            // The decoder would cut that much after every jump too, and keep the times as they were.
+            if (clock != null) format.setInteger(MediaFormat.KEY_ENCODER_DELAY, 0)
         } catch (e: Exception) {
             close()
             throw pieces.failure ?: e
@@ -101,7 +127,7 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
 
     private fun decode(fromUs: Long, untilUs: Long, onPiece: (Piece) -> Unit) {
         pieces.failure = null
-        extractor.seekTo(fromUs.coerceAtLeast(0), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        extractor.seekTo((fromUs - (clock?.delayUs?.toLong() ?: 0)).coerceAtLeast(0), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
         val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
         try {
             codec.configure(format, null, null, 0)
@@ -115,7 +141,8 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
 
     private fun decode(codec: MediaCodec, untilUs: Long, onPiece: (Piece) -> Unit) {
         val info = MediaCodec.BufferInfo()
-        val piece = Piece(startUs = -1)
+        val piece = Piece()
+        var started = false
         var float = false
         var fed = false
         while (true) {
@@ -125,9 +152,10 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
                 val index = codec.dequeueInputBuffer(0)
                 if (index < 0) break
                 val read = extractor.readSampleData(codec.getInputBuffer(index)!!, 0)
-                fed = read < 0 || extractor.sampleTime > untilUs
+                val time = extractor.sampleTime.let { if (read < 0) it else clock?.real(it) ?: it }
+                fed = read < 0 || time > untilUs
                 if (fed) codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                else codec.queueInputBuffer(index, 0, read, extractor.sampleTime, 0).also { extractor.advance() }
+                else codec.queueInputBuffer(index, 0, read, time, 0).also { extractor.advance() }
             }
             val index = codec.dequeueOutputBuffer(info, 10_000)
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
@@ -137,7 +165,10 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
                 float = out.containsKey(MediaFormat.KEY_PCM_ENCODING) && out.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
             }
             if (index < 0) continue
-            if (piece.startUs < 0 && info.size > 0) piece.startUs = info.presentationTimeUs
+            if (!started && info.size > 0) {
+                started = true // the first time can be below 0, so that says nothing
+                piece.startUs = info.presentationTimeUs
+            }
             val bytes = codec.getOutputBuffer(index)!!.order(ByteOrder.nativeOrder())
             piece.count = info.size / if (float) 4 else 2
             if (piece.sound.size < piece.count) piece.sound = FloatArray(piece.count)

@@ -269,14 +269,28 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         var met = false
         var last: Double? = null
         var readFrom = 0L
+        var apart = 0.0
+        var catchUpStarted = 0L
         var catchUpEnds = Long.MAX_VALUE
+        fun catchUp() {
+            val time = maxOf(CATCH_UP_MS, abs(apart) * 2)
+            // Before the change, because it plays while the notification and others are still being told about it.
+            catchUpStarted = SystemClock.elapsedRealtime()
+            catchUpEnds = catchUpStarted + time.toLong()
+            player.setPlaybackSpeed((1 - apart / time).toFloat())
+        }
         while (!until(met)) {
             if (interrupted(song)) return false
             val now = SystemClock.elapsedRealtime()
             if (now >= catchUpEnds) {
-                player.setPlaybackSpeed(1f)
-                catchUpEnds = Long.MAX_VALUE
-                readFrom = now + 450 // sound already on its way still has the old speed
+                // A busy phone gets here late and has gone too far, but by a known amount.
+                apart -= (1 - player.playbackParameters.speed) * (now - catchUpStarted)
+                Log.d("LunaMix", "Caught up, ${now - catchUpEnds} ms late, so ${apart.toInt()} ms are left")
+                if (abs(apart) > CLOSE_MS / 2) catchUp() else {
+                    catchUpEnds = Long.MAX_VALUE
+                    readFrom = now + 450 // sound already on its way still has the old speed
+                    player.setPlaybackSpeed(1f)
+                }
             }
             if (main.isPlaying && helper.isPlaying) {
                 val ahead = player.currentPosition - target()
@@ -292,15 +306,11 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             }
             // By the clock, because a busy screen can leave only a third of the readings, and there is little time to meet.
             if (readings.size >= READINGS && now - readFrom >= READ_MS) {
-                val ahead = readings.average()
+                apart = readings.average()
                 readings.clear()
-                met = abs(ahead) <= CLOSE_MS / 2
-                Log.d("LunaMix", "Clip and song are ${ahead.toInt()} ms apart")
-                if (!met) {
-                    val time = maxOf(CATCH_UP_MS, abs(ahead) * 2)
-                    player.setPlaybackSpeed((1 - ahead / time).toFloat())
-                    catchUpEnds = SystemClock.elapsedRealtime() + time.toLong()
-                }
+                met = abs(apart) <= CLOSE_MS / 2
+                Log.d("LunaMix", "Clip and song are ${apart.toInt()} ms apart")
+                if (!met) catchUp()
             }
             delay(30)
         }

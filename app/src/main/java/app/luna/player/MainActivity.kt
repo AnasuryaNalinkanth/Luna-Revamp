@@ -150,6 +150,8 @@ private fun App() {
                         Page.Liked -> LikedScreen()
                         Page.Downloaded -> DownloadsScreen()
                         Page.Settings -> AboveDock { SettingsScreen() }
+                        Page.AudioCheck -> AudioCheckScreen()
+                        is Page.ChangeOfSongs -> ChangeScreen(page.at)
                         Page.SignIn -> AboveDock { SignInScreen() }
                     }
                 } }

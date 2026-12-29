@@ -10,6 +10,8 @@ sealed interface Page {
     @Serializable data object Liked : Page
     @Serializable data object Downloaded : Page
     @Serializable data object Settings : Page
+    @Serializable data object AudioCheck : Page
+    @Serializable data class ChangeOfSongs(val at: Long) : Page
     @Serializable data object SignIn : Page
 }
 

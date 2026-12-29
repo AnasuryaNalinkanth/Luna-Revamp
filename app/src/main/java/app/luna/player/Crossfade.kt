@@ -39,6 +39,9 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
     /** The queue entry, the song after it and the place the helper is ready to play from. */
     private var loaded: Any? = null
 
+    /** What the clip in the helper was made from. Null when it holds the old song instead. */
+    private var clipMix: CustomMix? = null
+
     /** The clip of the next mix, made ahead while the old song still plays. */
     private var clip: Pair<Triple<String, String, CustomMix>, Deferred<File?>>? = null
 
@@ -53,6 +56,9 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
     suspend fun run() {
         while (true) delay(step())
     }
+
+    /** Notes what both players do, for the audio check. */
+    suspend fun record() = AudioCheck.record(main, { if (lazyHelper.isInitialized()) helper else null }, { clipMix })
 
     fun release() {
         if (lazyHelper.isInitialized()) helper.release()
@@ -91,6 +97,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         val plan = Triple(main.currentTimeline.getUidOfPeriod(main.currentPeriodIndex), next.mediaId, start)
         if (loaded != plan) {
             if (left < 500) return 500 // too late for this song, it ends normally
+            clipMix = null
             helper.setMediaItem(item, (start - MEET_AHEAD_MS).coerceAtLeast(main.currentPosition))
             helper.setPlaybackSpeed(1f)
             helper.prepare()
@@ -170,6 +177,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         if (left > LOAD_AHEAD_MS) return (left - LOAD_AHEAD_MS).coerceAtMost(500)
         val plan = Triple(main.currentTimeline.getUidOfPeriod(main.currentPeriodIndex), file.name, 0L)
         if (loaded != plan) {
+            clipMix = mix
             helper.setMediaSource(clips.createMediaSource(MediaItem.fromUri(Uri.fromFile(file))))
             helper.setPlaybackSpeed(1f)
             helper.prepare()

@@ -35,6 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -78,7 +79,7 @@ class PlaybackService : MediaSessionService() {
             .build()
         // Lets supported phones decode on their low-power audio chip. Its clock is too coarse to blend songs by.
         scope.launch {
-            combine(Settings.now, Library.playlists) { now, playlists -> now.transition == Transition.OFF && playlists.none { it.mix.on } }.distinctUntilChanged().collect { offload ->
+            combine(Settings.now, Library.playlists) { now, playlists -> now.transition == Transition.OFF && !now.checkAudio && playlists.none { it.mix.on } }.distinctUntilChanged().collect { offload ->
                 val mode = if (offload) AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED else AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                     .setAudioOffloadPreferences(AudioOffloadPreferences.Builder().setAudioOffloadMode(mode).build()).build()
@@ -86,6 +87,7 @@ class PlaybackService : MediaSessionService() {
         }
         crossfade = Crossfade(this, player, sources, scope)
         scope.launch { crossfade.run() }
+        scope.launch { Settings.now.map { it.checkAudio }.distinctUntilChanged().collectLatest { if (it) crossfade.record() } }
 
         queueFile = QueueFile(File(filesDir, "queue.json"))
         queueFile.load()?.let {

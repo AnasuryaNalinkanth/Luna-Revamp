@@ -28,6 +28,8 @@ object Settings {
         val transition: Transition = Transition.OFF,
         val crossfadeSeconds: Int = 6,
         val miniPlayer: MiniStyle = MiniStyle.CARD,
+        /** Whether [AudioCheck] notes how each change of songs goes. */
+        val checkAudio: Boolean = false,
         /** Newest first. */
         val searches: List<String> = emptyList(),
     )

@@ -232,6 +232,12 @@ class MixBench(oldId: String, newId: String) : Closeable {
     fun clip(mix: CustomMix): File {
         val file = MixClips.file(names, mix)
         if (file.isFile) return file.also { it.setLastModified(System.currentTimeMillis()) }
+        val (old, new) = sounds(mix)
+        return MixClips.save(file, render(old, new.samples, (mix.leadMs * new.rate / 1000).roundToInt(), new.rate, mix, (AROUND_MS * new.rate / 1000).roundToInt()), new.rate)
+    }
+
+    /** Both songs as they go into the mix: the old one at its new speed, and the new one from where the mix starts. */
+    fun sounds(mix: CustomMix): Pair<ShortArray, Stereo> {
         val newKey = listOf(mix.inMs, mix.lengthMs)
         val new = newSound?.takeIf { it.first == newKey }?.second
             ?: new.value.stereo(mix.inMs, mix.lengthMs + AROUND_MS).also { newSound = newKey to it }
@@ -239,7 +245,7 @@ class MixBench(oldId: String, newId: String) : Closeable {
         val old = oldSound?.takeIf { it.first == oldKey }?.second ?: run {
             paced(old.value.stereo(mix.startsMs - JOIN_MS, mix.outMs - mix.startsMs + mix.lengthMs * mix.speed + 2 * JOIN_MS), mix, new.rate)
         }.also { oldSound = oldKey to it }
-        return MixClips.save(file, render(old, new.samples, (mix.leadMs * new.rate / 1000).roundToInt(), new.rate, mix, (AROUND_MS * new.rate / 1000).roundToInt()), new.rate)
+        return old to new
     }
 
     override fun close() {
@@ -277,6 +283,13 @@ object MixClips {
         if (!new.renameTo(file)) throw java.io.IOException("No room to save the mix")
         folder.listFiles().orEmpty().filter { it.name.endsWith(".wav") }.sortedByDescending { it.lastModified() }.drop(KEEP).forEach { it.delete() }
         return file
+    }
+
+    fun read(file: File): Stereo {
+        val bytes = ByteBuffer.wrap(file.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+        val rate = bytes.getInt(24)
+        bytes.position(44)
+        return Stereo(ShortArray(bytes.remaining() / 2) { bytes.getShort() }, rate)
     }
 
     suspend fun make(oldId: String, newId: String, mix: CustomMix): File =

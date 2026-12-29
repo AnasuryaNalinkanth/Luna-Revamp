@@ -32,6 +32,7 @@ class LunaApp : Application() {
         Settings.init(this)
         Waves.init(this)
         MixClips.init(this)
+        AudioCheck.init(this)
         AiArtists.init(this)
         BrokenSongs.init(this)
         Library.init(this)

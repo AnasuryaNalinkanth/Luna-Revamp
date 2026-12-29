@@ -68,12 +68,18 @@ private suspend fun coverTint(context: Context, url: String): Tint? {
     return null
 }
 
+/** The last cover's colours, so the player opens in the ones the mini player already has. Only touched on the main thread. */
+private var latest: Pair<String?, Tint> = null to nightTint
+
 /** The colours for a cover, fading over when it changes. Skipping on cancels the last cover's work, so it can't arrive late and win. */
 @Composable
 fun rememberTint(url: String?): Tint {
     val context = LocalContext.current
-    var tint by remember { mutableStateOf(nightTint) }
-    LaunchedEffect(url) { tint = url?.let { coverTint(context, it) } ?: nightTint }
+    var tint by remember { mutableStateOf(if (latest.first == url) latest.second else nightTint) }
+    LaunchedEffect(url) {
+        tint = url?.let { coverTint(context, it) } ?: nightTint
+        latest = url to tint
+    }
     @Composable
     fun fade(to: Color) = animateColorAsState(to, tween(500), label = "tint").value
     return Tint(fade(tint.sky), fade(tint.raised), fade(tint.accent), fade(tint.quiet), fade(tint.moon))

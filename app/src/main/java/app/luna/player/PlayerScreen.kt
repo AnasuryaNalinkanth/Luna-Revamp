@@ -4,6 +4,7 @@ import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -25,9 +26,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.*
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -52,6 +54,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -162,28 +166,46 @@ private fun UpNext(ui: PlayerUi, tint: Tint, compact: Boolean, onOpen: () -> Uni
 /** How far down, in pixels, the player must be pulled to close. */
 private const val CLOSE_AFTER = 300f
 
-/** The cover runs edge to edge and fades into the screen. It slides the way you skip, and swiping it skips. */
+/** The cover runs edge to edge and fades into the screen. */
 @Composable
 private fun PlayerCover(ui: PlayerUi, modifier: Modifier) = BoxWithConstraints(modifier.fillMaxWidth(), Alignment.TopCenter) {
     val width = maxWidth
     val height = minOf(maxHeight, width * 1.12f) // taller would cut too much off a square cover's sides
-    var dragged by remember { mutableFloatStateOf(0f) }
-    AnimatedContent(
-        ui.index to ui.song,
-        Modifier.draggable(
-            rememberDraggableState { dragged += it }, Orientation.Horizontal,
-            onDragStarted = { dragged = 0f },
-            onDragStopped = { if (dragged < -120) ui.next() else if (dragged > 120) ui.player.seekToPreviousMediaItem() },
-        ).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    SkipSwipe(
+        ui, Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
             drawContent()
             drawRect(Brush.verticalGradient(0.68f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
         },
+    ) { Cover(it?.artwork, width, shape = RectangleShape, height = height) }
+}
+
+/**
+ * Shows the current song, follows a sideways swipe and skips when it goes far enough. It only asks the player to skip
+ * and draws whichever song the player then says is current, so a skip that can't happen just springs back.
+ */
+@Composable
+fun SkipSwipe(ui: PlayerUi, modifier: Modifier, content: @Composable (Song?) -> Unit) {
+    val offset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val far = with(LocalDensity.current) { 48.dp.toPx() }
+    AnimatedContent(
+        ui.index to ui.song,
+        Modifier.draggable(
+            // Undispatched, so the offset is up to date when the finger lifts.
+            rememberDraggableState { scope.launch(start = CoroutineStart.UNDISPATCHED) { offset.snapTo(offset.value + it) } }, Orientation.Horizontal,
+            onDragStopped = { speed ->
+                val moved = offset.value
+                if (moved < -far || (moved < 0 && speed < -1500)) ui.next()
+                if (moved > far || (moved > 0 && speed > 1500)) ui.player.seekToPreviousMediaItem()
+                offset.animateTo(0f)
+            },
+        ).then(modifier).graphicsLayer { translationX = offset.value },
         transitionSpec = {
             val direction = if (targetState.first >= initialState.first) 1 else -1
             (slideInHorizontally(tween(280)) { it * direction } + fadeIn(tween(200))) togetherWith (slideOutHorizontally(tween(280)) { -it * direction } + fadeOut(tween(200)))
         },
         contentKey = { it.second?.id }, label = "song",
-    ) { (_, song) -> Cover(song?.artwork, width, shape = RectangleShape, height = height) }
+    ) { (_, song) -> content(song) }
 }
 
 /** A circle while paused and a rounded square while playing, so the shape alone says which. */

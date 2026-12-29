@@ -1,5 +1,9 @@
 package app.luna.player
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
@@ -8,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -20,7 +25,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
@@ -76,21 +84,27 @@ fun SearchScreen() {
     }
 }
 
+/** Quiet until it is used, so it doesn't outshine what is on the page. The outline shows it is listening. */
 @Composable
-fun SearchField(text: String, hint: String, onChange: (String) -> Unit, onClear: () -> Unit, onSearch: () -> Unit) = TextField(
-    text, onChange, Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-    textStyle = MaterialTheme.typography.bodyLarge, placeholder = { Text(hint) }, singleLine = true, shape = CircleShape,
-    leadingIcon = { Icon(Icons.Rounded.Search, null) },
-    trailingIcon = { if (text.isNotEmpty()) IconAction(Icons.Rounded.Close, "Clear", onClear, tint = Night.sky) },
-    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-    keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-    colors = TextFieldDefaults.colors(
-        focusedContainerColor = Night.moon, unfocusedContainerColor = Night.moon, cursorColor = Night.purple,
-        focusedTextColor = Night.sky, unfocusedTextColor = Night.sky, focusedPlaceholderColor = Night.deepPurple, unfocusedPlaceholderColor = Night.deepPurple,
-        focusedLeadingIconColor = Night.sky, unfocusedLeadingIconColor = Night.sky,
-        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-    ),
-)
+fun SearchField(text: String, hint: String, onChange: (String) -> Unit, onClear: () -> Unit, modifier: Modifier = Modifier, onSearch: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val edge by animateColorAsState(if (focused) Night.lilac else Color.Transparent, tween(150), label = "edge")
+    BasicTextField(
+        text, onChange,
+        modifier.fillMaxWidth().padding(horizontal = 20.dp).onFocusChanged { focused = it.isFocused }.clip(CircleShape).background(Night.raised).border(2.dp, edge, CircleShape),
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = Night.moon), singleLine = true, cursorBrush = SolidColor(Night.lilac),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+    ) { field ->
+        Row(Modifier.heightIn(min = 52.dp).padding(start = 18.dp, end = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Search, null, Modifier.size(22.dp), if (focused) Night.lilac else Night.quiet)
+            Box(Modifier.weight(1f)) {
+                if (text.isEmpty()) Text(hint, color = Night.quiet, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                field()
+            }
+            if (text.isNotEmpty()) IconAction(Icons.Rounded.Close, "Clear", onClear)
+        }
+    }
+}
 
 @Composable
 private fun Results(found: List<MusicItem>) {

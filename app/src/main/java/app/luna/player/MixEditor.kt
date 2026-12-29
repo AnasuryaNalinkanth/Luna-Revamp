@@ -180,7 +180,7 @@ private fun Editor(page: Page.MixEditor, old: Wave, new: Wave, start: CustomMix,
                 Nudge(page.new, new.beatsAt(mix.inMs)) { mix.copy(inMs = mix.inMs + it).run { change(this, beats(old, new)) } }
                 Choices("Volume", CustomMix.Volume.entries, mix.volume, { it.title }) { change(mix.copy(volume = it)) }
                 Choices("EQ", CustomMix.Eq.entries, mix.eq, { it.title }) { change(mix.copy(eq = it)) }
-                Choices("Filter", CustomMix.Filter.entries, mix.filter, { it.title }) { change(mix.copy(filter = it)) }
+                Choices("Effect", CustomMix.Filter.entries, mix.filter, { it.title }) { change(mix.copy(filter = it)) }
             }
         }
         // Outside the scrolling part, so a change can be heard and kept from anywhere.

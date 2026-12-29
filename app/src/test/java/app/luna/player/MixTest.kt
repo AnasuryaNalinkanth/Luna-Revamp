@@ -6,10 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MixTest {
-    private fun song(bpm: Double, strength: Double = 3.0): Wave {
+    /** [loud] says how loud each bar is, from 0 to 100. The first bar starts at 250 ms. */
+    private fun song(bpm: Double, strength: Double = 3.0, bass: (Int) -> Int = { 80 }, loud: (Int) -> Int = { 80 }): Wave {
         val period = 60_000 / bpm
         val bars = List(12) { i -> Beats(period, 250 + Math.ceil(i * 15_000 / period / 4) * 4 * period, strength) }
-        return Wave(200_000, 700.0, 198_000.0, ByteArray(0), ByteArray(0), ByteArray(0), bars)
+        fun part(level: (Int) -> Int) = ByteArray(8000) { if (it < 10 || it >= 7920) 0 else level(((it * 25 - 250) / (period * 4)).toInt()).toByte() }
+        return Wave(200_000, 250.0, 198_000.0, part(bass), part(loud), part(loud), bars)
     }
 
     private fun offBar(ms: Double, bpm: Double) = (ms - 250).mod(240_000 / bpm).let { minOf(it, 240_000 / bpm - it) }
@@ -28,13 +30,35 @@ class MixTest {
     @Test
     fun farTemposAreCutOnTheBar() {
         val mix = autoMix(song(100.0), song(125.0))!!
-        assertEquals(CustomMix.Preset.SLAM, mix.preset)
+        assertEquals(CustomMix.Preset.ECHO, mix.preset)
         assertEquals(1f, mix.speed)
-        assertEquals(0.0, offBar(mix.outMs + mix.lengthMs, 100.0), 0.01)
+        assertEquals(0.0, offBar(mix.outMs + mix.lengthMs / 2, 100.0), 0.01)
         assertTrue(mix.outMs + mix.lengthMs <= 198_000)
-        // Nothing of the new song is lost: its first bar after the silence is the first thing heard.
-        assertEquals(250 + 1920.0, mix.inMs + mix.lengthMs, 0.01)
+        assertEquals("the new song starts from its first bar", 250.0, mix.inMs + mix.lengthMs / 2, 0.01)
     }
+
+    @Test
+    fun aMixStartsWhereTheOldSongChanges() {
+        // 120 BPM has two seconds a bar, so the music ends in bar 98. The drums leave at bar 86.
+        val mix = autoMix(song(120.0, loud = { if (it < 86) 80 else 40 }), song(120.0))!!
+        assertEquals(86.0, (mix.outMs - 250) / 2000, 0.01)
+    }
+
+    @Test
+    fun theNewSongGetsLouderAsTheBassChangesOver() {
+        fun atSwap(bar: Int): Double {
+            val new = song(120.0, bass = { if (it < bar) 0 else 80 }, loud = { if (it < bar) 30 else 80 })
+            val mix = autoMix(song(120.0), new)!!
+            assertEquals(CustomMix.Preset.BLEND, mix.preset)
+            return (mix.inMs + mix.lengthMs / 2 - 250) / 2000
+        }
+        assertEquals(2.0, atSwap(2), 0.01)
+        assertEquals(8.0, atSwap(8), 0.01)
+    }
+
+    @Test
+    fun withoutNewBassTheOldBassStays() =
+        assertEquals(CustomMix.Preset.FADE, autoMix(song(120.0), song(120.0, bass = { if (it < 30) 0 else 80 }))!!.preset)
 
     @Test
     fun songsWithoutAClearBeatOnlyFade() = assertNull(autoMix(song(120.0), song(120.0, strength = 1.2)))

@@ -43,6 +43,21 @@ private class Effects(private val rate: Int) {
     }
 }
 
+/** Catches the [beat] frames before [from] and repeats them, quieter each time, until nothing is left at [to]. */
+private class Echo(private val beat: Int, private val from: Int, private val to: Int) {
+    private val kept = FloatArray(beat * 2)
+    private val soft = minOf(256, beat / 4) // frames to rise and fall over, because hard edges click
+
+    fun run(x: Float, frame: Int, side: Int): Float {
+        val slot = frame.mod(beat) * 2 + side
+        val into = frame - (from - beat)
+        if (into in 0 until beat) kept[slot] = x * (minOf(into, beat - into).toFloat() / soft).coerceAtMost(1f)
+        if (frame !in from until to) return 0f
+        kept[slot] *= 0.6f
+        return kept[slot] * (to - frame) / (to - from)
+    }
+}
+
 /** The usual second-order filter, with formulas from Robert Bristow-Johnson's Audio EQ Cookbook. */
 private class Biquad {
     private var b0 = 1f
@@ -99,6 +114,7 @@ internal fun render(old: ShortArray, new: ShortArray, before: Int, rate: Int, mi
     val length = total - before - after
     val sound = FloatArray(total * 2)
     val (oldEffects, newEffects) = Effects(rate) to Effects(rate)
+    val echo = if (mix.filter == CustomMix.Filter.ECHO) Echo((mix.beatMs * rate / 1000).roundToInt(), before + length / 2, before + length) else null
     var oldGain = 1f
     var newGain = 0f
     for (block in 0 until total step BLOCK) {
@@ -118,7 +134,7 @@ internal fun render(old: ShortArray, new: ShortArray, before: Int, rate: Int, mi
             for (side in 0..1) {
                 val a = if (frame * 2 < old.size) oldEffects.run(old[frame * 2 + side] / 32768f, side) else 0f
                 val b = if (frame >= before) newEffects.run(new[(frame - before) * 2 + side] / 32768f, side) else 0f
-                sound[frame * 2 + side] = a * oldGain + b * newGain
+                sound[frame * 2 + side] = a * oldGain + b * newGain + (echo?.run(a * oldGain, frame, side) ?: 0f)
             }
         }
     }

@@ -12,7 +12,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,6 +58,9 @@ import kotlin.math.roundToInt
 /** Both songs as heard by [Waves]. Null when they are too long to listen to. */
 private class Heard(val songs: Pair<Wave, Wave>?)
 
+/** What Auto Mix would do, or a plain start for songs it would only fade. */
+private fun suggested(old: Wave, new: Wave) = autoMix(old, new) ?: CustomMix.first(old, new)
+
 /** Where a transition is made by hand. Everything here is a draft: the playlist only changes with Save. */
 @Composable
 fun MixEditorScreen(page: Page.MixEditor) {
@@ -74,7 +76,7 @@ fun MixEditorScreen(page: Page.MixEditor) {
     }
     val songs = (heard as? Loaded.Done)?.value?.songs
     val saved = playlist.mix.between(page.old, page.new)
-    val start = remember(songs) { songs?.let { (old, new) -> saved.custom ?: CustomMix.first(old, new) } }
+    val start = remember(songs) { songs?.let { (old, new) -> saved.custom ?: suggested(old, new) } }
     when {
         heard is Loaded.Failed -> Column { BackBar(); LoadFailed(heard) }
         heard is Loaded.Loading -> Column {
@@ -99,7 +101,9 @@ private fun Editor(page: Page.MixEditor, old: Wave, new: Wave, start: CustomMix,
     val context = LocalContext.current
     var draft by rememberSaveable { mutableStateOf(lunaJson.encodeToString(start)) }
     val mix = remember(draft) { lunaJson.decodeFromString<CustomMix>(draft) }
-    fun change(to: CustomMix) { draft = lunaJson.encodeToString(to) }
+    /** Every change keeps both songs on the same beat of their bars, except for moving one by beats. */
+    fun change(to: CustomMix, beats: Pair<Int, Int> = mix.beats(old, new)) { draft = lunaJson.encodeToString(to.fitted(old, new, beats)) }
+    val auto = remember(old, new) { suggested(old, new) }
     val changed = mix != start
     var leaving by remember { mutableStateOf(false) }
     var making by remember { mutableStateOf(true) }
@@ -154,15 +158,16 @@ private fun Editor(page: Page.MixEditor, old: Wave, new: Wave, start: CustomMix,
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconAction(Icons.Rounded.Close, "Close", { if (changed) leaving = true else luna.back() }, tint = Night.moon)
             Text("Custom mix", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
+            if (auto != null) DialogButton("Reset", auto != mix) { draft = lunaJson.encodeToString(auto) }
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             val playhead = rememberPlayhead(preview, playing, ready?.leadMs ?: AROUND_MS)
-            Lane("Ends with", page.old, old, mix, mix.outMs, mix.speed, 1f, mix.volume.old, mix.eq.oldBass, mix.eq.oldTreble, playhead) { change(mix.copy(outMs = it).fitted(old, new)) }
-            Lane("Starts with", page.new, new, mix, mix.inMs, 1f, 0f, mix.volume.new, mix.eq.newBass, mix.eq.newTreble, playhead) { change(mix.copy(inMs = it).fitted(old, new)) }
+            Lane("Ends with", page.old, old, mix, mix.outMs, mix.speed, 1f, mix.volume.old, mix.eq.oldBass, mix.eq.oldTreble, playhead, 0.0, { mix.copy(outMs = it).fitted(old, new, mix.beats(old, new)).outMs }) { change(mix.copy(outMs = it)) }
+            Lane("Starts with", page.new, new, mix, mix.inMs, 1f, 0f, mix.volume.new, mix.eq.newBass, mix.eq.newTreble, playhead, mix.entryMs, { mix.copy(inMs = it).fitted(old, new, mix.beats(old, new)).inMs }) { change(mix.copy(inMs = it)) }
             Text(mix.warning(old, new) ?: "Drag either song. It locks onto the bars.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), Night.quiet, style = MaterialTheme.typography.bodySmall)
             Choices("Style", CustomMix.Preset.entries, mix.preset, { it.title }) { change(mix.with(it)) }
             Text(mix.preset?.about ?: "Your own settings.", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), Night.quiet, style = MaterialTheme.typography.bodySmall)
-            Choices("Length: ${(mix.lengthMs / 1000).roundToInt()} seconds", CustomMix.LENGTHS.filter { mix.copy(bars = it).fits(old, new) }, mix.bars, { "$it bars" }) { change(mix.copy(bars = it).fitted(old, new)) }
+            Choices("Length: ${(mix.lengthMs / 1000).roundToInt()} seconds", CustomMix.LENGTHS.filter { mix.copy(bars = it).fits(old, new) }, mix.bars, { "$it bars" }) { change(mix.copy(bars = it)) }
             Row(
                 Modifier.fillMaxWidth().padding(top = 12.dp).clickable(onClickLabel = if (tuning) "Hide" else "Show", role = Role.Button) { tuning = !tuning }.padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -171,8 +176,8 @@ private fun Editor(page: Page.MixEditor, old: Wave, new: Wave, start: CustomMix,
                 Icon(if (tuning) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Night.lilac)
             }
             if (tuning) {
-                Nudge(page.old, old.beatsAt(mix.outMs)) { change(mix.copy(outMs = mix.outMs + it).fitted(old, new)) }
-                Nudge(page.new, new.beatsAt(mix.inMs)) { change(mix.copy(inMs = mix.inMs + it).fitted(old, new)) }
+                Nudge(page.old, old.beatsAt(mix.outMs)) { mix.copy(outMs = mix.outMs + it).run { change(this, beats(old, new)) } }
+                Nudge(page.new, new.beatsAt(mix.inMs)) { mix.copy(inMs = mix.inMs + it).run { change(this, beats(old, new)) } }
                 Choices("Volume", CustomMix.Volume.entries, mix.volume, { it.title }) { change(mix.copy(volume = it)) }
                 Choices("EQ", CustomMix.Eq.entries, mix.eq, { it.title }) { change(mix.copy(eq = it)) }
                 Choices("Filter", CustomMix.Filter.entries, mix.filter, { it.title }) { change(mix.copy(filter = it)) }
@@ -211,19 +216,18 @@ private fun rememberPlayhead(preview: Player, playing: Boolean, leadMs: Double):
     return at
 }
 
-/** One song along the time of the mix. [at] is where in the song the mix starts, and dragging changes it, a bar at a time. [before] is how loud it is until then. */
+/** One song along the time of the mix. [at] is where in the song the mix starts, and dragging changes it, a bar at a time. [entryMs] is where the bars line up. [before] is how loud it is until then. */
 @Composable
 private fun Lane(
     part: String, song: Song, wave: Wave, mix: CustomMix, at: Double, speed: Float, before: Float, volume: (Float) -> Float, noBass: (Float) -> Float, noTreble: (Float) -> Float,
-    playhead: State<Double>, onMove: (Double) -> Unit,
+    playhead: State<Double>, entryMs: Double, snap: (Double) -> Double, onMove: (Double) -> Unit,
 ) {
     val touch = LocalHapticFeedback.current
-    val beats = wave.beatsAt(at)
     var width by remember { mutableIntStateOf(1) }
     var pulled by remember { mutableFloatStateOf(0f) }
     val view = mix.lengthMs * 1.5
-    /** The bar line nearest to where the finger has pulled the song. */
-    fun snapped() = if (pulled == 0f) at else beats.onBar(at - pulled * view * speed / width)
+    /** The bar nearest to where the finger has pulled the song. */
+    fun snapped() = if (pulled == 0f) at else snap(at - pulled * view * speed / width)
     val move by rememberUpdatedState(onMove)
     val place by rememberUpdatedState(::snapped)
     // Slides from bar to bar instead of jumping.
@@ -250,6 +254,8 @@ private fun Lane(
         width = size.width.toInt().coerceAtLeast(1)
         val left = -mix.lengthMs * 0.25
         val from = shown.toDouble()
+        val beats = wave.beatsAt(snapped())
+        val first = beats.beatOf(snapped() + entryMs) // the bar lines follow a song that was moved by beats, so dragging always locks onto a line
         fun x(ms: Double) = ((ms - left) / view * size.width).toFloat()
         drawRect(Night.raised, Offset(x(0.0), 0f), Size(x(mix.lengthMs) - x(0.0), size.height))
         bars(wave, mix, from, speed, left, view, before, volume, noBass, noTreble)
@@ -258,8 +264,8 @@ private fun Lane(
         while (true) {
             val place = x((beats.firstMs + beat * beats.periodMs - from) / speed)
             if (place > size.width) break
-            val first = beat.mod(4) == 0
-            if (first || mix.bars <= 8) drawLine(Night.moon.copy(alpha = if (first) 0.4f else 0.12f), Offset(place, 0f), Offset(place, size.height), 1.dp.toPx())
+            val bar = beat.mod(4) == first
+            if (bar || mix.bars <= 8) drawLine(Night.moon.copy(alpha = if (bar) 0.4f else 0.12f), Offset(place, 0f), Offset(place, size.height), 1.dp.toPx())
             beat++
         }
         val line = Path()
@@ -314,11 +320,11 @@ private fun Nudge(song: Song, beats: Beats, onMove: (Double) -> Unit) =
 @Composable
 private fun <T> Choices(title: String, all: List<T>, chosen: T?, name: (T) -> String, onChoose: (T) -> Unit) {
     Text(title, Modifier.padding(start = 20.dp, top = 12.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge, color = Night.quiet)
-    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), Arrangement.spacedBy(8.dp)) {
+    FlowRow(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
         all.forEach { one ->
             Choice(name(one), one == chosen) { onChoose(one) }
         }
     }
 }
 
-private fun clock(ms: Double) = (ms / 1000).toInt().let { "%d:%02d".format(it / 60, it % 60) }
+private fun clock(ms: Double) = (ms / 1000).toInt().coerceAtLeast(0).let { "%d:%02d".format(it / 60, it % 60) }

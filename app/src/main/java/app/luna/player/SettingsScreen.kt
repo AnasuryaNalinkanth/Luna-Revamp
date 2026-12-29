@@ -89,7 +89,7 @@ private fun AccountSettings() {
 private fun Transitions(now: Settings.Values) {
     Choice("Between songs", listOf(Transition.OFF to "Off", Transition.CROSSFADE to "Crossfade", Transition.MIX to "Auto Mix"), now.transition) { Settings.change(now.copy(transition = it)) }
     if (now.transition == Transition.MIX) Text(
-        "Mixes like a DJ: matches the tempo, lines up the bars and swaps the bass, or cuts on the beat when two tempos are too far apart. Songs without a clear beat get a crossfade, and albums play as they are. Uses some extra data to listen ahead.",
+        "Mixes like a DJ: matches the tempo, lines up the bars and swaps the bass, or echoes out when two tempos are too far apart. Songs without a clear beat get a crossfade, and albums play as they are. Uses some extra data to listen ahead.",
         Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall, color = Night.quiet,
     )
     if (now.transition != Transition.OFF) Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)) {

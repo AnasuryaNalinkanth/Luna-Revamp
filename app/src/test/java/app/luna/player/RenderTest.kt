@@ -90,4 +90,15 @@ class RenderTest {
         beats.forEachIndexed { i, at -> assertEquals(mix.leadMs + i * 560, at, 14.0) }
         assertTrue(CustomMix(12_000.0, 0.0, 560.0, 1f).rampSpeeds.isEmpty())
     }
+
+    @Test
+    fun theLastBeatEchoesAwayOnTheBeat() {
+        val mix = CustomMix(0.0, 0.0, 500.0, 1f, 2).with(CustomMix.Preset.ECHO)
+        val sound = render(clicks(500.0, 7.0), ShortArray(7 * rate * 2), around, rate, mix)
+        val echoes = starts(ShortArray(sound.size) { (sound[it] * 6).coerceIn(-32768, 32767).toShort() }).filter { it > 4_900 }
+        assertEquals(listOf(5000.0, 5500.0, 6000.0), echoes.take(3).map { Math.round(it / 100) * 100.0 })
+        val loud = (0..3).map { level(sound, 5.0 + it / 2.0, 0.1) }
+        assertTrue("$loud", loud.zipWithNext().all { (a, b) -> b < a * 0.7 } && loud[0] > 0.02)
+        assertEquals(0.0, level(sound, 7.0, 1.0), 0.0001)
+    }
 }

@@ -121,8 +121,8 @@ internal fun render(old: ShortArray, new: ShortArray, before: Int, rate: Int, mi
         if (Thread.interrupted()) throw InterruptedException()
         val at = (block + BLOCK - before).toFloat() / length
         val now = at.coerceIn(0f, 1f)
-        oldEffects.set(mix.eq.oldBass(now), mix.eq.oldTreble(now), mix.filter.old(now))
-        newEffects.set(mix.eq.newBass(now), mix.eq.newTreble(now), mix.filter.new(now))
+        oldEffects.set(mix.bass.old(now), mix.treble.old(now), mix.filter.old(now))
+        newEffects.set(mix.bass.new(now), mix.treble.new(now), mix.filter.new(now))
         // Outside the mix only one song is heard. Reaching that over a few blocks keeps hard edges from clicking.
         val oldTo = if (at <= 0) 1f else if (at >= 1) 0f else mix.volume.old(now)
         val newTo = if (at <= 0) 0f else if (at >= 1) 1f else mix.volume.new(now)

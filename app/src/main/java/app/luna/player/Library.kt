@@ -249,13 +249,13 @@ object Library {
             if (oldVersion in 2..4) nameVersions(db)
         }
 
-        /** Mixes used to be kept by song only. They were made for whatever version plays now, so that is what they are kept by from here on. */
+        /** Mixes used to have bass and treble in one choice, and to be kept by song only. They were made for whatever version plays now, so that is what they are kept by from here on. */
         private fun nameVersions(db: SQLiteDatabase) {
             val mixes = db.rawQuery("SELECT id, mix FROM playlists WHERE mix IS NOT NULL", null).use { rows ->
                 buildList { while (rows.moveToNext()) add(rows.getLong(0) to rows.getString(1)) }
             }
             for ((id, json) in mixes) {
-                val mix = readable<PlaylistMix>(json) ?: continue
+                val mix = readable<PlaylistMix>(splitEq(json)) ?: continue
                 db.execSQL("UPDATE playlists SET mix = ? WHERE id = ?", arrayOf<Any>(lunaJson.encodeToString(mix.byVersion()), id))
             }
         }

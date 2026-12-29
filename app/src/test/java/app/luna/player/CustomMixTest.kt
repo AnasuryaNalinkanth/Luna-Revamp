@@ -58,7 +58,20 @@ class CustomMixTest {
         val handover = Handover(Handover.Style.CUSTOM, 6, mix)
         assertEquals(handover, lunaJson.decodeFromString<Handover>(lunaJson.encodeToString(handover)))
         assertEquals(CustomMix.Preset.MELT, mix.preset)
-        assertNull(mix.copy(eq = CustomMix.Eq.TREBLE).preset)
+        assertNull(mix.copy(treble = CustomMix.Swap.HALFWAY).preset)
+    }
+
+    @Test
+    fun anOlderMixKeepsItsBassAndTreble() {
+        fun read(eq: String) = lunaJson.decodeFromString<CustomMix>(splitEq("""{"outMs":1.0,"inMs":2.0,"beatMs":500.0,"speed":1.0,"eq":"$eq","filter":"SWEEP"}""")).run { assertEquals(CustomMix.Filter.SWEEP, filter); bass to treble }
+        val (none, halfway) = CustomMix.Swap.NONE to CustomMix.Swap.HALFWAY
+        assertEquals(CustomMix.Swap.EARLY to none, read("BASS_START"))
+        assertEquals(halfway to none, read("BASS_CENTRE"))
+        assertEquals(CustomMix.Swap.LATE to none, read("BASS_END"))
+        assertEquals(CustomMix.Swap.SLOW to none, read("BASS_SLOW"))
+        assertEquals(none to halfway, read("TREBLE"))
+        assertEquals(halfway to halfway, read("ALL"))
+        assertEquals(none to none, read("NONE"))
     }
 
     @Test

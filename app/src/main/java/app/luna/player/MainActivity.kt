@@ -9,7 +9,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,43 +17,19 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
@@ -179,13 +154,10 @@ private fun App() {
                     }
                 } }
             }
-            Dock(Modifier.align(Alignment.BottomCenter).onSizeChanged { dock = with(density) { it.height.toDp() } }) {
-                AnimatedVisibility(
-                    player?.song != null && navigation.page !is Page.MixEditor,
-                    enter = slideInVertically(tween(260)) { it / 2 } + fadeIn(tween(200)), exit = fadeOut(tween(120)),
-                ) { if (player != null) MiniPlayer(player) { playerOpen = true } }
-                Tabs(navigation.tab) { go(navigation.switchTo(it)) }
-            }
+            Dock(
+                if (navigation.page is Page.MixEditor) null else player, navigation.tab, { go(navigation.switchTo(it)) }, { playerOpen = true },
+                Modifier.align(Alignment.BottomCenter).onSizeChanged { dock = with(density) { it.height.toDp() } },
+            )
         }
         AnimatedVisibility(
             playerOpen && player?.song != null,
@@ -200,83 +172,6 @@ private fun App() {
 @Composable
 fun Messages(state: SnackbarHostState) = SnackbarHost(state) {
     Snackbar(it, containerColor = Night.moon, contentColor = Night.sky, actionColor = Night.purple, shape = CircleShape)
-}
-
-/** Floats over the pages: what is playing, and under it the tabs. */
-@Composable
-private fun Dock(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) = Box(
-    modifier.fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, 0.3f to Night.sky)).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 24.dp, bottom = 8.dp),
-    Alignment.Center,
-) {
-    Column(Modifier.widthIn(max = 560.dp), Arrangement.spacedBy(8.dp), content = content)
-}
-
-private class Tab(val name: String, val icon: ImageVector, val chosen: ImageVector)
-
-private val tabs = listOf(
-    Tab("Home", Icons.Outlined.Home, Icons.Rounded.Home), Tab("Search", Icons.Outlined.Search, Icons.Rounded.Search),
-    Tab("Library", Icons.Outlined.LibraryMusic, Icons.Rounded.LibraryMusic),
-)
-
-@Composable
-private fun Tabs(current: Int, onTab: (Int) -> Unit) = Row(Modifier.fillMaxWidth().clip(CircleShape).background(Night.raised).padding(6.dp), Arrangement.spacedBy(4.dp)) {
-    tabs.forEachIndexed { index, tab ->
-        val chosen = index == current
-        val fill by animateColorAsState(if (chosen) Night.purple else Night.raised, tween(200), label = "tab")
-        val ink = if (chosen) Night.moon else Night.quiet
-        Row(
-            Modifier.weight(1f).height(48.dp).clip(CircleShape).background(fill).selectable(chosen, role = Role.Tab) { onTab(index) },
-            Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
-        ) {
-            Icon(if (chosen) tab.chosen else tab.icon, null, Modifier.size(23.dp), ink)
-            Text(tab.name, color = ink, maxLines = 1, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
-
-/** What is playing, in its cover's colours. Swipe it sideways to skip, tap it or swipe it up to open the player. */
-@Composable
-private fun MiniPlayer(ui: PlayerUi, onOpen: () -> Unit) {
-    val current = ui.song ?: return
-    val tint = rememberTint(current.artwork)
-    var lifted by remember { mutableFloatStateOf(0f) }
-    val far = with(LocalDensity.current) { 32.dp.toPx() }
-    Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(tint.raised)
-            .draggable(
-                rememberDraggableState { lifted += it }, Orientation.Vertical, onDragStarted = { lifted = 0f },
-                onDragStopped = { speed -> if (lifted < -far || (lifted < 0 && speed < -1000)) onOpen() },
-            ).clickable(onClickLabel = "Open player", onClick = onOpen),
-    ) {
-        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            SkipSwipe(ui, Modifier.weight(1f).clipToBounds()) { song ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Cover(song?.artwork, 48.dp, shape = RoundedCornerShape(14.dp))
-                    if (song != null) Column(Modifier.padding(horizontal = 12.dp)) {
-                        Text(song.title, Modifier.basicMarquee(), maxLines = 1, style = MaterialTheme.typography.bodyLarge, color = tint.moon)
-                        val failed = ui.error != null && song == ui.song
-                        Text(
-                            if (failed) errorText(song) else song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall, color = if (failed) Night.warning else tint.quiet,
-                        )
-                    }
-                }
-            }
-            PlayPause(ui, 48.dp, tint.accent, tint.moon)
-            IconAction(Icons.Rounded.SkipNext, "Next", ui::next, tint = tint.moon, size = 30.dp)
-        }
-        MiniProgress(ui, tint, Modifier.align(Alignment.BottomCenter))
-    }
-}
-
-/** How far the song is. Kept separate so the ticking position redraws only this line. */
-@Composable
-private fun MiniProgress(ui: PlayerUi, tint: Tint, modifier: Modifier) {
-    val position = rememberPosition(ui)
-    val duration = ui.player.duration
-    Box(modifier.padding(start = 22.dp, end = 22.dp, bottom = 2.dp).fillMaxWidth().height(3.dp).clip(CircleShape).background(tint.sky).drawBehind {
-        if (duration > 0) drawRect(tint.quiet, size = Size(size.width * (position.toFloat() / duration).coerceIn(0f, 1f), size.height))
-    })
 }
 
 @Composable

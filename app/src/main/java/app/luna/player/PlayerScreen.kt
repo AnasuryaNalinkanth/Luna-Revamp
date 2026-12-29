@@ -19,6 +19,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -210,11 +211,12 @@ fun SkipSwipe(ui: PlayerUi, modifier: Modifier, content: @Composable (Song?) -> 
 
 /** A circle while paused and a rounded square while playing, so the shape alone says which. */
 @Composable
-fun PlayPause(ui: PlayerUi, size: Dp, fill: Color, ink: Color) {
+fun PlayPause(ui: PlayerUi, size: Dp, fill: Color, ink: Color, onHold: (() -> Unit)? = null) {
     val corner by animateDpAsState(if (ui.playing) size * 0.3f else size / 2, spring(stiffness = Spring.StiffnessMediumLow), label = "shape")
     val label = if (ui.playing || ui.loading) "Pause" else if (ui.error != null) "Try again" else "Play"
     Box(
-        Modifier.size(size).clip(RoundedCornerShape(corner)).background(fill).clickable(onClickLabel = label, role = Role.Button, onClick = ui::toggle).semantics { contentDescription = label },
+        Modifier.size(size).clip(RoundedCornerShape(corner)).background(fill)
+            .combinedClickable(onClickLabel = label, role = Role.Button, onLongClickLabel = if (onHold != null) "Open player" else null, onLongClick = onHold, onClick = ui::toggle).semantics { contentDescription = label },
         Alignment.Center,
     ) {
         if (ui.loading) {

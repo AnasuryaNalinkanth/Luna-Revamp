@@ -53,7 +53,10 @@ data class Collection(
 }
 
 /** Fields added in later versions must not make older saved data unreadable, or the other way round. */
-val lunaJson = Json { ignoreUnknownKeys = true }
+val lunaJson = Json {
+    ignoreUnknownKeys = true
+    coerceInputValues = true // a choice this version doesn't have becomes the default, instead of losing everything saved with it
+}
 
 fun SongItem.toSong() =
     Song(id, title, artists.joinToString { it.name }, thumbnail, artists.firstNotNullOfOrNull { it.id }, album?.id)

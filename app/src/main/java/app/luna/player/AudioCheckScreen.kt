@@ -11,6 +11,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
@@ -69,7 +71,7 @@ fun AudioCheckScreen() = Column(Modifier.fillMaxSize()) {
         items(changes.orEmpty(), { it.at }) { change ->
             Column(Modifier.fillMaxWidth().clickable { luna.open(Page.ChangeOfSongs(change.at)) }.padding(horizontal = Space.edge, vertical = Space.medium), Arrangement.spacedBy(Space.tiny)) {
                 Text("${change.old.title} to ${change.new.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-                Text("${change.kind()}, ${DateUtils.getRelativeTimeSpanString(change.at).toString().replaceFirstChar(Char::lowercase)}", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
+                Text("${change.kind()}, ${DateUtils.getRelativeTimeSpanString(change.at)}", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
             }
         }
     }
@@ -119,7 +121,9 @@ fun ChangeScreen(at: Long) = Column(Modifier.fillMaxSize()) {
 @Composable
 private fun Result(checked: Checked) {
     var centre by remember { mutableDoubleStateOf(checked.findings.firstOrNull()?.run { ms + minOf(lengthMs, CLOSE_MS) / 2 } ?: (checked.lengthMs / 2)) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalDock.current)) {
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = LocalDock.current)) {
         item {
             Column(Modifier.padding(horizontal = Space.edge), Arrangement.spacedBy(Space.tiny)) {
                 Text(if (checked.findings.isEmpty()) "Nothing looks wrong" else if (checked.findings.size == 1) "1 thing to look at" else "${checked.findings.size} things to look at", style = MaterialTheme.typography.headlineSmall)
@@ -137,7 +141,10 @@ private fun Result(checked: Checked) {
         if (checked.findings.isNotEmpty()) item { SectionTitle("What stands out") }
         items(checked.findings) { found ->
             Column(
-                Modifier.fillMaxWidth().clickable(onClickLabel = "Look closer") { centre = found.ms + minOf(found.lengthMs, CLOSE_MS) / 2 }.padding(horizontal = Space.edge, vertical = Space.medium),
+                Modifier.fillMaxWidth().clickable(onClickLabel = "Look closer") {
+                    centre = found.ms + minOf(found.lengthMs, CLOSE_MS) / 2
+                    scope.launch { list.animateScrollToItem(0) }
+                }.padding(horizontal = Space.edge, vertical = Space.medium),
                 Arrangement.spacedBy(Space.tiny),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {

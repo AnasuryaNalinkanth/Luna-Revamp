@@ -178,7 +178,7 @@ class Checked(val change: Change, val pieces: List<Piece>, val sound: FloatArray
     val peaks = peaks(sound, rate)
 
     /** Which of the two songs, or their mix, was loudest at this moment. Null in silence. */
-    fun source(ms: Double) = pieces.filter { it.loud && ms in it.from..it.to }.maxByOrNull { change.moments.volume(ms, it.helper) }?.source
+    fun source(ms: Double) = pieces.filter { ms in it.from..it.to && change.moments.volume(ms, it.helper) > 0.02f }.maxByOrNull { change.moments.volume(ms, it.helper) }?.source
 
     /** Everything somebody else needs to see what happened, or to make the same mix again. */
     fun report(version: String): String = buildString {
@@ -442,13 +442,13 @@ private fun List<Boolean>.runs(): List<IntRange> {
  */
 internal fun apart(old: ShortArray, new: ShortArray, rate: Int, beatMs: Double): Double? {
     val group = (rate / 11025).coerceAtLeast(1)
-    val slow = rate / group
     fun beat(sound: ShortArray): DoubleArray {
-        val (bass, rest) = hits(FloatArray(sound.size / 2 / group) { i -> (i * group * 2 until (i + 1) * group * 2).sumOf { sound[it].toInt() } / (65536f * group) })
+        val hits = hits(FloatArray(sound.size / 2 / group) { i -> (i * group * 2 until (i + 1) * group * 2).sumOf { sound[it].toInt() } / (65536f * group) }, rate / group)
+        val (bass, rest) = hits
         val sum = DoubleArray(SLOTS)
         val count = IntArray(SLOTS)
         for (i in bass.indices) {
-            val slot = (i * 128_000.0 / slow / beatMs * SLOTS).toInt().mod(SLOTS) // hits come every 128 samples
+            val slot = (i * 1000 / hits.perSecond / beatMs * SLOTS).toInt().mod(SLOTS)
             sum[slot] += (2 * bass[i] + rest[i]).toDouble()
             count[slot]++
         }

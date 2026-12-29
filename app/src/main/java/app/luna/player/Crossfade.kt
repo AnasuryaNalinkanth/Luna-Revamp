@@ -45,6 +45,9 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
     /** The songs Auto Mix is choosing for, and what it chose. */
     private var auto: Pair<Pair<String, String>, Deferred<CustomMix?>>? = null
 
+    /** The song whose end is being listened to, and where a fade of it can end. */
+    private var ending: Pair<String, Deferred<Long?>>? = null
+
     suspend fun run() {
         while (true) delay(step())
     }
@@ -76,7 +79,8 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             else -> null
         }
         if (mix != null) clipStep(item, next, mix, length)?.let { return it }
-        val start = length - fadeFor(handover.seconds, length)
+        val fade = fadeFor(handover.seconds, length)
+        val start = (ending(item.mediaId, length, fade) ?: length) - fade
         val left = start - main.currentPosition
         if (left > LOAD_AHEAD_MS) {
             drop()
@@ -91,8 +95,27 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             loaded = plan
         }
         if (left > MEET_AHEAD_MS) return (left - MEET_AHEAD_MS).coerceAtMost(250)
-        if (left > -LATE_MS && helper.playbackState == Player.STATE_READY) blend(start, length - start, handover)
+        if (left > -LATE_MS && helper.playbackState == Player.STATE_READY) blend(start, fade, handover)
         return 100
+    }
+
+    /** Where the music of a song ends, or null while that is not known in time for the fade. */
+    private suspend fun ending(id: String, length: Long, fade: Long): Long? {
+        val key = Waves.key(id)
+        ending?.takeIf { it.first == key }?.second?.let { return if (it.isCompleted) it.await() else null }
+        if (length - main.currentPosition > 60_000) return null
+        ending?.second?.cancel()
+        ending = key to scope.async {
+            try {
+                musicEnd(Waves.endOf(id), length).takeIf { it - fade - MEET_AHEAD_MS > main.currentPosition }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("LunaMix", "Could not hear where the song ends: ${e.message}")
+                null
+            }
+        }
+        return null
     }
 
     /** What Auto Mix chose for these songs. Null until both have been listened to, or when only a fade suits them. */
@@ -309,6 +332,9 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
 
 /** A short song gets a shorter blend, so the ones at its start and end cannot meet. */
 internal fun fadeFor(seconds: Int, lengthMs: Long) = minOf(seconds * 1000L, lengthMs / 3)
+
+/** Leaves out a quiet end, but no more than ten seconds, because that much may be part of the song. */
+internal fun musicEnd(heardMs: Double, lengthMs: Long) = heardMs.toLong().coerceIn((lengthMs - 10_000).coerceAtLeast(0), lengthMs)
 
 /** Equal-power curves: the two squares always add up to one, so the blend does not dip in the middle. */
 internal fun fadeIn(progress: Float) = sin(progress.coerceIn(0f, 1f) * PI / 2).toFloat()

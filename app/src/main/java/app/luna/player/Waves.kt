@@ -32,8 +32,15 @@ import kotlin.math.roundToInt
  */
 @Serializable
 class Wave(val lengthMs: Long, val startMs: Double, val endMs: Double, val bass: ByteArray, val middle: ByteArray, val treble: ByteArray, val bars: List<Beats>) {
-    /** The beats around this moment. */
-    fun beatsAt(ms: Double): Beats = bars[((ms - STRETCH_MS / 2) / STEP_MS).roundToInt().coerceIn(bars.indices)]
+    /**
+     * The beats around this moment, or the nearest steady ones up to half a minute away. Those carry on through a quiet
+     * intro, so its drums still come in on the bar.
+     * shortcut: that drifts in a song without a fixed tempo, upgrade if such mixes sound off the beat.
+     */
+    fun beatsAt(ms: Double): Beats {
+        val at = ((ms - STRETCH_MS / 2) / STEP_MS).roundToInt().coerceIn(bars.indices)
+        return (0..2).flatMap { listOf(at - it, at + it) }.mapNotNull(bars::getOrNull).firstOrNull { it.strength >= STEADY } ?: bars[at]
+    }
 
     companion object {
         const val COLUMN_MS = 25
@@ -122,11 +129,22 @@ object Waves {
     /** A fixed song plays another version, with its own beats. */
     fun key(id: String): String = songUri(id).schemeSpecificPart
 
+    private fun file(key: String) = File(folder, "${key.replace('/', '+')}.$VERSION")
+
+    private suspend fun saved(key: String): Wave? = runInterruptible(Dispatchers.IO) {
+        file(key).takeIf { it.isFile }?.let { runCatching { lunaJson.decodeFromString<Wave>(it.readText()) }.getOrNull() }
+    }
+
+    /** Where the music ends, before silence or the last of a fade. Listens to only the end of a song that is new. */
+    suspend fun endOf(id: String): Double = saved(key(id))?.endMs ?: runInterruptible(Dispatchers.IO) {
+        SoundReader(songSource(AudioQuality.LOW), songUri(id)).use { loudPart(it.read(it.lengthMs - 35_000, 35_000)).second }
+    }
+
     suspend fun of(id: String): Wave = turn.withLock {
         val uri = songUri(id)
         val key = key(id)
-        val saved = File(folder, "${key.replace('/', '+')}.$VERSION")
-        val wave = runInterruptible(Dispatchers.IO) { if (saved.isFile) runCatching { lunaJson.decodeFromString<Wave>(saved.readText()) }.getOrNull() else null }
+        val saved = file(key)
+        val wave = saved(key)
             ?: listen(uri).also { new ->
                 withContext(Dispatchers.IO) {
                     folder.mkdirs()

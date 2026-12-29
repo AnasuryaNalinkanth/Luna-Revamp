@@ -37,7 +37,7 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
             format = extractor.getTrackFormat(track)
         } catch (e: Exception) {
             close()
-            throw e
+            throw pieces.failure ?: e
         }
     }
 
@@ -97,12 +97,14 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
     }
 
     private fun decode(fromUs: Long, untilUs: Long, onPiece: (Piece) -> Unit) {
+        pieces.failure = null
         extractor.seekTo(fromUs.coerceAtLeast(0), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
         val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
         try {
             codec.configure(format, null, null, 0)
             codec.start()
             decode(codec, untilUs, onPiece)
+            pieces.failure?.let { throw it }
         } finally {
             codec.release()
         }
@@ -153,17 +155,23 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
 @OptIn(UnstableApi::class)
 private class Pieces(private val source: DataSource.Factory, private val uri: Uri) : MediaDataSource() {
     private val kept = HashMap<Long, ByteArray>()
+
+    /** Why the last read failed. Android keeps that to itself and acts as if the song ended there. */
+    var failure: IOException? = null
+
     private val total by lazy { source.createDataSource().run { try { open(DataSpec(this@Pieces.uri)) } finally { close() } } }
 
-    override fun getSize() = total
+    private fun <T> noted(read: () -> T): T = try { read() } catch (e: IOException) { failure = e; throw e }
 
-    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-        if (position >= total) return -1
+    override fun getSize() = noted { total }
+
+    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int = noted {
+        if (position >= total) return@noted -1
         val piece = kept.getOrPut(position / PIECE) { fetch(position / PIECE * PIECE) }
         val from = (position % PIECE).toInt()
         val count = minOf(size, piece.size - from)
         piece.copyInto(buffer, offset, from, from + count)
-        return count
+        count
     }
 
     private fun fetch(from: Long): ByteArray {

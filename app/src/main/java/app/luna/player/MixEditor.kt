@@ -242,7 +242,7 @@ private fun Lane(
         if (place() != was) touch.performHapticFeedback(HapticFeedbackType.SegmentTick)
     }
     Canvas(
-        Modifier.fillMaxWidth().padding(horizontal = Space.edge).height(104.dp).clip(RoundedCornerShape(Corner.large)).background(Night.card)
+        Modifier.fillMaxWidth().padding(horizontal = Space.edge).height(88.dp).clip(RoundedCornerShape(Corner.large)).background(Night.card)
             .semantics { contentDescription = "${song.title}, mixing from ${clock(at)}" }
             .draggable(drag, Orientation.Horizontal, onDragStopped = {
                 val to = place()

@@ -146,7 +146,7 @@ private fun App() {
                         }
                         is Page.Details -> DetailsScreen(page.item)
                         is Page.MyPlaylist -> PlaylistScreen(page.id)
-                        is Page.MixEditor -> AboveDock { MixEditorScreen(page) }
+                        is Page.MixEditor -> Box(Modifier.navigationBarsPadding()) { MixEditorScreen(page) }
                         Page.Liked -> LikedScreen()
                         Page.Downloaded -> DownloadsScreen()
                         Page.Settings -> AboveDock { SettingsScreen() }
@@ -154,8 +154,9 @@ private fun App() {
                     }
                 } }
             }
-            Dock(
-                if (navigation.page is Page.MixEditor) null else player, navigation.tab, { go(navigation.switchTo(it)) }, { playerOpen = true },
+            // The mixing editor needs the room, and a tap on a tab would leave a mix that isn't saved.
+            if (navigation.page !is Page.MixEditor) Dock(
+                player, navigation.tab, { go(navigation.switchTo(it)) }, { playerOpen = true },
                 Modifier.align(Alignment.BottomCenter).onSizeChanged { dock = with(density) { it.height.toDp() } },
             )
         }

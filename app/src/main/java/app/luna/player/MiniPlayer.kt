@@ -64,9 +64,9 @@ fun Dock(ui: PlayerUi?, tab: Int, onTab: (Int) -> Unit, onOpen: () -> Unit, modi
     val style = if (short && (chosen == MiniStyle.COVER || chosen == MiniStyle.BIG)) MiniStyle.CARD else chosen
     val playing = ui?.takeIf { it.song != null }
     val back = if (style == MiniStyle.PANEL) {
-        Modifier.clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(Night.raised).pointerInput(Unit) {} // no taps through to the page
+        Modifier.clip(RoundedCornerShape(topStart = Corner.large, topEnd = Corner.large)).background(Night.raised).pointerInput(Unit) {} // no taps through to the page
     } else {
-        Modifier.background(Brush.verticalGradient(0f to Color.Transparent, 0.3f to Night.sky)).padding(top = 28.dp)
+        Modifier.background(Brush.verticalGradient(0f to Color.Transparent, 0.3f to Night.sky)).padding(top = Space.section)
     }
     Box(
         modifier.fillMaxWidth().then(back).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
@@ -74,7 +74,7 @@ fun Dock(ui: PlayerUi?, tab: Int, onTab: (Int) -> Unit, onOpen: () -> Unit, modi
     ) {
         if (style == MiniStyle.BAR) {
             Row(
-                Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp).widthIn(max = 560.dp).clip(CircleShape).background(Night.raised).padding(start = 12.dp),
+                Modifier.padding(start = Space.edge, end = Space.edge, bottom = Space.small).widthIn(max = 560.dp).clip(CircleShape).background(Night.raised).padding(start = Space.medium),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (playing != null) MiniDisc(playing, onOpen)
@@ -99,18 +99,18 @@ private val tabs = listOf(
 )
 
 @Composable
-private fun Tabs(current: Int, short: Boolean, onTab: (Int) -> Unit) = Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+private fun Tabs(current: Int, short: Boolean, onTab: (Int) -> Unit) = Row(Modifier.fillMaxWidth().padding(horizontal = Space.medium, vertical = Space.tiny)) {
     tabs.forEachIndexed { index, tab ->
         val chosen = index == current
         val fill by animateColorAsState(if (chosen) Night.purple else Color.Transparent, tween(200), label = "tab")
         val ink = if (chosen) Night.moon else Night.quiet
         val icon = @Composable { Box(Modifier.size(60.dp, 32.dp).background(fill, CircleShape), Alignment.Center) { Icon(if (chosen) tab.chosen else tab.icon, null, Modifier.size(24.dp), ink) } }
         val name = @Composable { Text(tab.name, color = ink, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
-        val area = Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).selectable(chosen, role = Role.Tab) { onTab(index) }.padding(vertical = 8.dp)
+        val area = Modifier.weight(1f).clip(RoundedCornerShape(Corner.medium)).selectable(chosen, role = Role.Tab) { onTab(index) }.padding(vertical = Space.small)
         if (short) {
-            Row(area, Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { icon(); name() }
+            Row(area, Arrangement.spacedBy(Space.small, Alignment.CenterHorizontally), Alignment.CenterVertically) { icon(); name() }
         } else {
-            Column(area, Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) { icon(); name() }
+            Column(area, Arrangement.spacedBy(Space.tiny), Alignment.CenterHorizontally) { icon(); name() }
         }
     }
 }
@@ -120,41 +120,41 @@ private fun Tabs(current: Int, short: Boolean, onTab: (Int) -> Unit) = Row(Modif
 private fun MiniPlayer(ui: PlayerUi, style: MiniStyle, onOpen: () -> Unit) {
     val song = ui.song ?: return
     val tint = rememberTint(song.artwork)
-    val card = Modifier.padding(horizontal = 12.dp)
+    val card = Modifier.padding(horizontal = Space.edge)
     when (style) {
         MiniStyle.PANEL -> Column(Modifier.opens(onOpen)) {
-            Row(Modifier.padding(start = 20.dp, end = 12.dp, top = 16.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Playing(ui, 56.dp, 12.dp, nightTint, Modifier.weight(1f))
+            Row(Modifier.padding(start = Space.edge, end = Space.medium, top = Space.large, bottom = Space.large), verticalAlignment = Alignment.CenterVertically) {
+                Playing(ui, ROW_COVER, Corner.small, nightTint, Modifier.weight(1f))
                 Buttons(ui, Night.moon) { PlayPause(ui, 52.dp, Night.purple, Night.moon) }
             }
-            Line(ui, Night.lilac, Night.deepPurple, Modifier.padding(horizontal = 20.dp))
+            Line(ui, Night.lilac, Night.deepPurple, Modifier.padding(horizontal = Space.edge))
         }
-        MiniStyle.SLIM -> Row(card.clip(CircleShape).background(tint.raised).opens(onOpen).height(60.dp).padding(start = 10.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Playing(ui, 40.dp, 20.dp, tint, Modifier.weight(1f))
+        MiniStyle.SLIM -> Row(card.clip(CircleShape).background(tint.raised).opens(onOpen).height(60.dp).padding(start = Space.small, end = Space.small), verticalAlignment = Alignment.CenterVertically) {
+            Playing(ui, 44.dp, 22.dp, tint, Modifier.weight(1f))
             Buttons(ui, tint.moon) { PlayPause(ui, 48.dp, Color.Transparent, tint.moon) }
         }
-        MiniStyle.COVER -> BoxWithConstraints(card.clip(RoundedCornerShape(22.dp)).opens(onOpen)) {
+        MiniStyle.COVER -> BoxWithConstraints(card.clip(RoundedCornerShape(Corner.large)).opens(onOpen)) {
             // Before Android 12 the blur does nothing, and the layer of colour alone keeps the text readable.
             Crossfade(song.artwork, Modifier.matchParentSize().blur(12.dp), tween(300), "cover") { Cover(it, this.maxWidth, shape = RectangleShape, height = 108.dp) }
             Box(Modifier.matchParentSize().background(tint.sky.copy(alpha = 0.62f)))
-            Column(Modifier.padding(top = 16.dp, bottom = 18.dp)) {
-                Row(Modifier.padding(start = 8.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.padding(top = Space.large, bottom = Space.large)) {
+                Row(Modifier.padding(start = Space.tiny, end = Space.small), verticalAlignment = Alignment.CenterVertically) {
                     Playing(ui, 0.dp, 0.dp, tint.copy(quiet = tint.moon), Modifier.weight(1f), MaterialTheme.typography.titleLarge)
                     Buttons(ui, tint.moon) { PlayPause(ui, 52.dp, tint.moon, tint.sky) }
                 }
-                Line(ui, tint.moon, tint.moon.copy(alpha = 0.3f), Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp))
+                Line(ui, tint.moon, tint.moon.copy(alpha = 0.3f), Modifier.padding(start = Space.large, end = Space.large, top = Space.medium))
             }
         }
-        MiniStyle.BIG -> Row(card.clip(RoundedCornerShape(26.dp)).background(Night.raised).opens(onOpen).padding(14.dp)) {
-            SkipSwipe(ui, Modifier.clip(RoundedCornerShape(16.dp))) { Cover(it?.artwork, 104.dp, shape = RectangleShape) }
-            Column(Modifier.weight(1f).padding(start = 4.dp)) {
+        MiniStyle.BIG -> Row(card.clip(RoundedCornerShape(Corner.large)).background(Night.raised).opens(onOpen).padding(Space.medium)) {
+            SkipSwipe(ui, Modifier.clip(RoundedCornerShape(Corner.small))) { Cover(it?.artwork, 104.dp, shape = RectangleShape) }
+            Column(Modifier.weight(1f).padding(start = Space.tiny)) {
                 Playing(ui, 0.dp, 0.dp, nightTint, Modifier)
-                Line(ui, Night.lilac, Night.deepPurple, Modifier.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 4.dp))
+                Line(ui, Night.lilac, Night.deepPurple, Modifier.padding(start = Space.medium, end = Space.tiny, top = Space.small, bottom = Space.tiny))
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly, Alignment.CenterVertically) { Buttons(ui, Night.moon, always = true) { PlayPause(ui, 48.dp, Night.purple, Night.moon) } }
             }
         }
-        else -> Row(card.clip(RoundedCornerShape(18.dp)).background(tint.raised).opens(onOpen).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Playing(ui, 48.dp, 10.dp, tint, Modifier.weight(1f))
+        else -> Row(card.clip(RoundedCornerShape(Corner.large)).background(tint.raised).opens(onOpen).padding(Space.medium), verticalAlignment = Alignment.CenterVertically) {
+            Playing(ui, 48.dp, Corner.small, tint, Modifier.weight(1f))
             Buttons(ui, tint.moon) {
                 Box {
                     Ring(ui, tint.quiet, tint.moon.copy(alpha = 0.15f), Modifier.matchParentSize())
@@ -198,7 +198,7 @@ private fun Modifier.swipesUp(onOpen: () -> Unit): Modifier {
 private fun Playing(ui: PlayerUi, cover: Dp, corner: Dp, tint: Tint, modifier: Modifier, title: TextStyle = MaterialTheme.typography.bodyLarge) = SkipSwipe(ui, modifier.clipToBounds()) { song ->
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (cover > 0.dp) Cover(song?.artwork, cover, shape = RoundedCornerShape(corner))
-        if (song != null) Column(Modifier.padding(start = 12.dp, end = 8.dp), Arrangement.spacedBy(2.dp)) {
+        if (song != null) Column(Modifier.padding(start = Space.medium, end = Space.small), Arrangement.spacedBy(Space.tiny)) {
             Text(song.title, Modifier.basicMarquee(), maxLines = 1, style = title, color = tint.moon)
             val failed = ui.error != null && song == ui.song
             Text(
@@ -245,19 +245,19 @@ private fun Ring(ui: PlayerUi, ink: Color, track: Color, modifier: Modifier) {
 
 /** Picks a style from small sketches. The real one, at the bottom of the screen, changes with it. */
 @Composable
-fun MiniStyles(chosen: MiniStyle, onChoose: (MiniStyle) -> Unit) = Column(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(16.dp)) {
+fun MiniStyles(chosen: MiniStyle, onChoose: (MiniStyle) -> Unit) = Column(Modifier.padding(horizontal = Space.edge), Arrangement.spacedBy(Space.large)) {
     MiniStyle.entries.chunked(3).forEach { row ->
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.medium)) {
             row.forEach { style ->
                 Column(
-                    Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).selectable(style == chosen, role = Role.RadioButton) { onChoose(style) },
-                    Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally,
+                    Modifier.weight(1f).clip(RoundedCornerShape(Corner.medium)).selectable(style == chosen, role = Role.RadioButton) { onChoose(style) },
+                    Arrangement.spacedBy(Space.small), Alignment.CenterHorizontally,
                 ) {
                     Box(
-                        Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(16.dp)).background(Night.deepPurple)
-                            .border(2.dp, if (style == chosen) Night.moon else Color.Transparent, RoundedCornerShape(16.dp)).drawBehind { sketch(style) },
+                        Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(Corner.medium)).background(Night.deepPurple)
+                            .border(2.dp, if (style == chosen) Night.moon else Color.Transparent, RoundedCornerShape(Corner.medium)).drawBehind { sketch(style) },
                     )
-                    Text(style.title, Modifier.padding(bottom = 4.dp), color = if (style == chosen) Night.moon else Night.quiet, style = MaterialTheme.typography.labelLarge)
+                    Text(style.title, Modifier.padding(bottom = Space.tiny), color = if (style == chosen) Night.moon else Night.quiet, style = MaterialTheme.typography.labelLarge)
                 }
             }
         }

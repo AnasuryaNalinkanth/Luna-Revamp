@@ -55,19 +55,19 @@ fun SearchScreen() {
     }
     // Focusable so focus lands here, not back in the search box, once a search is done.
     Column(Modifier.fillMaxSize().statusBarsPadding().focusable()) {
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(Space.large))
         SearchField(text, "Songs, albums, artists", { text = it }, { text = ""; query = "" }) { search(text.trim()) }
         if (query.isEmpty() && settings.searches.isEmpty()) return@Column Message(Icons.Rounded.Search, "Find something to play", "Search for a song, album, artist or playlist.")
         if (query.isEmpty()) return@Column LazyColumn(contentPadding = PaddingValues(bottom = LocalDock.current)) {
             item {
-                Row(Modifier.fillMaxWidth().padding(end = 12.dp), Arrangement.SpaceBetween, Alignment.Bottom) {
+                Row(Modifier.fillMaxWidth().padding(end = Space.small), Arrangement.SpaceBetween, Alignment.Bottom) {
                     SectionTitle("Recent searches")
                     DialogButton("Clear") { Settings.change(settings.copy(searches = emptyList())) }
                 }
             }
             items(settings.searches) { ActionRow(Icons.Rounded.History, it) { search(it) } }
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = Space.edge, vertical = Space.medium), horizontalArrangement = Arrangement.spacedBy(Space.small)) {
             items(kinds) { (value, name) -> Choice(name, kind == value) { kind = value } }
         }
         val chosen = kind
@@ -91,12 +91,12 @@ fun SearchField(text: String, hint: String, onChange: (String) -> Unit, onClear:
     val edge by animateColorAsState(if (focused) Night.lilac else Color.Transparent, tween(150), label = "edge")
     BasicTextField(
         text, onChange,
-        modifier.fillMaxWidth().padding(horizontal = 20.dp).onFocusChanged { focused = it.isFocused }.clip(CircleShape).background(Night.raised).border(2.dp, edge, CircleShape),
+        modifier.fillMaxWidth().padding(horizontal = Space.edge).onFocusChanged { focused = it.isFocused }.clip(CircleShape).background(Night.raised).border(2.dp, edge, CircleShape),
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = Night.moon), singleLine = true, cursorBrush = SolidColor(Night.lilac),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { onSearch() }),
     ) { field ->
-        Row(Modifier.heightIn(min = 52.dp).padding(start = 18.dp, end = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Icon(Icons.Rounded.Search, null, Modifier.size(22.dp), if (focused) Night.lilac else Night.quiet)
+        Row(Modifier.heightIn(min = 52.dp).padding(start = Space.large, end = Space.tiny), Arrangement.spacedBy(Space.medium), Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Search, null, Modifier.size(24.dp), if (focused) Night.lilac else Night.quiet)
             Box(Modifier.weight(1f)) {
                 if (text.isEmpty()) Text(hint, color = Night.quiet, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                 field()
@@ -124,11 +124,11 @@ private fun Results(found: List<MusicItem>) {
 fun CollectionRow(item: Collection) {
     val luna = LocalLuna.current
     Row(
-        Modifier.fillMaxWidth().clickable { luna.open(Page.Details(item)) }.padding(horizontal = 20.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clickable { luna.open(Page.Details(item)) }.padding(horizontal = Space.edge, vertical = Space.small),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cover(item.artwork, 60.dp, shape = if (item.kind == Collection.Kind.ARTIST) CircleShape else RoundedCornerShape(10.dp))
-        Column(Modifier.padding(start = 14.dp)) {
+        Cover(item.artwork, ROW_COVER, shape = if (item.kind == Collection.Kind.ARTIST) CircleShape else RoundedCornerShape(Corner.small))
+        Column(Modifier.padding(start = Space.medium), Arrangement.spacedBy(Space.tiny)) {
             Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
             Text(item.subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Night.quiet)
         }

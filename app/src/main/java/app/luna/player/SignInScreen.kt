@@ -38,7 +38,7 @@ fun SignInScreen() = Column(Modifier.fillMaxSize()) {
             luna.back()
         }
     } else {
-        Column(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.padding(horizontal = Space.edge), Arrangement.spacedBy(Space.large)) {
             Text("Bring your music", style = MaterialTheme.typography.headlineLarge)
             Text("Sign in with Google to copy your liked songs, saved albums, artists and playlists from YouTube Music into Luna.")
             Text("Nothing in your account is changed. Google handles your password, and Luna keeps the sign-in encrypted on this phone and sends it only to Google. Songs still play signed out.")
@@ -56,7 +56,7 @@ fun SignInScreen() = Column(Modifier.fillMaxSize()) {
 @Composable
 private fun GooglePage(onSignedIn: (String) -> Unit) = Column(Modifier.fillMaxSize().imePadding()) {
     var host by remember { mutableStateOf("accounts.google.com") }
-    Text(host, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = Night.quiet)
+    Text(host, Modifier.padding(horizontal = Space.edge, vertical = Space.small), style = MaterialTheme.typography.bodySmall, color = Night.quiet)
     AndroidView(
         { context ->
             WebView(context).apply {

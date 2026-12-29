@@ -38,9 +38,9 @@ fun HomeScreen() {
     val home = rememberLoaded("home") { YouTube.home() }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = LocalDock.current)) {
         item {
-            Row(Modifier.padding(start = 20.dp, end = 14.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = Space.edge, end = Space.large, top = Space.large, bottom = Space.small), verticalAlignment = Alignment.CenterVertically) {
                 Text(greeting(LocalTime.now().hour), Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge)
-                IconButton({ luna.open(Page.Settings) }, Modifier.size(48.dp).semantics { contentDescription = "Account and settings" }) { Avatar(44.dp) }
+                IconButton({ luna.open(Page.Settings) }, Modifier.size(48.dp).semantics { contentDescription = "Account and settings" }) { Avatar(40.dp) }
             }
         }
         if (settings.offerImport && account == Account.State.SignedOut) item { ImportOffer() }
@@ -57,12 +57,12 @@ fun HomeScreen() {
 /** Shown on Home until the listener signs in or skips it. Settings always has it. */
 @Composable
 private fun ImportOffer() = Column(
-    Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Night.raised).padding(16.dp),
+    Modifier.padding(horizontal = Space.edge, vertical = Space.small).fillMaxWidth().clip(RoundedCornerShape(Corner.large)).background(Night.raised).padding(Space.large),
 ) {
     val luna = LocalLuna.current
     Text("Already use YouTube Music?", style = MaterialTheme.typography.titleMedium)
-    Text("Bring your likes, albums and playlists into Luna.", Modifier.padding(top = 4.dp, bottom = 8.dp), color = Night.quiet)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text("Bring your likes, albums and playlists into Luna.", Modifier.padding(top = Space.tiny, bottom = Space.small), color = Night.quiet)
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
         Button({ luna.open(Page.SignIn) }) { Text("Bring my music") }
         TextButton({ Settings.change(Settings.now.value.copy(offerImport = false)) }) { Text("Skip") }
     }
@@ -83,14 +83,14 @@ private fun Shortcuts() {
     val saved by Library.saved.collectAsStateWithLifecycle()
     val own = playlists.map { Triple(it.name, it.songs.firstOrNull()?.artwork, Page.MyPlaylist(it.id)) } +
         saved.map { Triple(it.title, it.artwork, Page.Details(it)) }
-    Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.padding(horizontal = Space.edge, vertical = Space.small), Arrangement.spacedBy(Space.small)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
             Shortcut("Liked", { luna.open(Page.Liked) }) { ShortcutIcon(Icons.Rounded.Favorite) }
             Shortcut("Downloads", { luna.open(Page.Downloaded) }) { ShortcutIcon(Icons.Rounded.Download) }
         }
         own.take(4).chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                pair.forEach { (name, artwork, page) -> Shortcut(name, { luna.open(page) }) { Cover(artwork, 58.dp, shape = RectangleShape) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                pair.forEach { (name, artwork, page) -> Shortcut(name, { luna.open(page) }) { Cover(artwork, ROW_COVER, shape = RectangleShape) } }
                 if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
@@ -99,12 +99,12 @@ private fun Shortcuts() {
 
 @Composable
 private fun RowScope.Shortcut(name: String, onClick: () -> Unit, picture: @Composable () -> Unit) = Row(
-    Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(Night.raised).clickable(onClick = onClick),
+    Modifier.weight(1f).clip(RoundedCornerShape(Corner.medium)).background(Night.raised).clickable(onClick = onClick),
     verticalAlignment = Alignment.CenterVertically,
 ) {
     picture()
-    Text(name, Modifier.padding(start = 11.dp, end = 4.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+    Text(name, Modifier.padding(start = Space.medium, end = Space.small), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
 }
 
 @Composable
-private fun ShortcutIcon(icon: ImageVector) = Box(Modifier.size(58.dp).background(Night.purple), Alignment.Center) { Icon(icon, null, tint = Night.moon) }
+private fun ShortcutIcon(icon: ImageVector) = Box(Modifier.size(ROW_COVER).background(Night.purple), Alignment.Center) { Icon(icon, null, tint = Night.moon) }

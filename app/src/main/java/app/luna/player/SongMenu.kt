@@ -32,9 +32,9 @@ private enum class Step { ACTIONS, PLAYLISTS, FIX }
 fun SongMenuSheet(menu: SongMenu, onClose: () -> Unit) {
     var step by remember { mutableStateOf(Step.ACTIONS) }
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Night.card) {
-        Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Cover(menu.song.artwork, 52.dp)
-            Column(Modifier.padding(start = 14.dp)) {
+        Row(Modifier.padding(start = Space.edge, end = Space.edge, bottom = Space.medium), verticalAlignment = Alignment.CenterVertically) {
+            Cover(menu.song.artwork, ROW_COVER)
+            Column(Modifier.padding(start = Space.medium), Arrangement.spacedBy(Space.tiny)) {
                 Text(menu.song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                 Text(menu.song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Night.quiet)
             }
@@ -105,15 +105,15 @@ private fun Actions(menu: SongMenu, onClose: () -> Unit, onStep: (Step) -> Unit)
         }
         ActionRow(Icons.Rounded.Build, "Fix song") { onStep(Step.FIX) }
         if (fixed) action(Icons.AutoMirrored.Rounded.Undo, "Use original version") { applyFix(context, player?.player, song, download, null) }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(Space.medium))
     }
 }
 
 @Composable
 fun ActionRow(icon: ImageVector, text: String, onClick: () -> Unit) =
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = Space.edge, vertical = Space.large), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = Night.lilac)
-        Text(text, Modifier.padding(start = 20.dp), style = MaterialTheme.typography.bodyLarge)
+        Text(text, Modifier.padding(start = Space.large), style = MaterialTheme.typography.bodyLarge)
     }
 
 @Composable
@@ -143,7 +143,7 @@ private fun PickVersion(song: Song, onClose: () -> Unit) {
     val player = LocalLuna.current.player?.player
     val fix = BrokenSongs.fixes.collectAsStateWithLifecycle().value[song.id]
     val download = Downloads.songs.collectAsStateWithLifecycle().value[song.id]
-    Text("Pick the version to play instead", Modifier.padding(20.dp), style = MaterialTheme.typography.titleLarge)
+    Text("Pick the version to play instead", Modifier.padding(Space.edge), style = MaterialTheme.typography.titleLarge)
     when (val found = rememberLoaded("versions of ${song.id}") { YouTube.searchSongs("${song.title} ${song.artist}") }) {
         is Loaded.Loading -> SongRowsPlaceholder(4)
         is Loaded.Failed -> LoadFailed(found)
@@ -151,11 +151,11 @@ private fun PickVersion(song: Song, onClose: () -> Unit) {
             items(found.value.filter { it.id != song.id && it.id != fix }, key = { it.id }) { version ->
                 Row(
                     Modifier.fillMaxWidth().clickable { applyFix(context, player, song, download, version.id); onClose() }
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                        .padding(horizontal = Space.edge, vertical = Space.small),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Cover(version.artwork, 48.dp)
-                    Column(Modifier.padding(start = 14.dp)) {
+                    Cover(version.artwork, ROW_COVER)
+                    Column(Modifier.padding(start = Space.medium), Arrangement.spacedBy(Space.tiny)) {
                         Text(version.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
                         Text(version.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Night.quiet)
                     }

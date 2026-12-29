@@ -67,6 +67,26 @@ class BeatsTest {
         }
     }
 
+    /** Real songs as heard, one bpm/firstMs for every 15 s. Live bands, so their tempo moves. */
+    private fun trusted(heard: String) = heard.split(' ').mapIndexed { i, it ->
+        val (bpm, first) = it.split('/').map(String::toDouble)
+        Stretch(Beats(60_000 / bpm, first - i * 15_000, 2.0), DoubleArray(8) { if (it % 2 == 0) 2.0 else 0.1 }, DoubleArray(8))
+    }.let { settle(it, 15_000.0) }.mapIndexedNotNull { i, it -> i.takeIf { _ -> it.strength >= STEADY } }
+
+    @Test
+    fun aBandDoesNotHaveToKeepPerfectTime() {
+        val dancingQueen = trusted(
+            "100.5/857 100.4/15167 100.4/31891 100.8/46087 100.7/60365 100.5/77027 100.6/91349 101.1/105703 100.8/122301 100.6/136569 " +
+                "101.0/150901 101.0/165156 100.9/181786 101.4/196084",
+        )
+        assertEquals((0..13).toList(), dancingQueen)
+        val gimme = trusted(
+            "119.1/717 118.5/15272 119.0/30504 119.1/46643 120.5/61789 120.9/76749 119.3/90658 119.1/106748 119.2/120868 119.6/136986 " +
+                "119.8/151039 119.6/167056 119.6/181112 119.8/195167 119.5/212080 120.7/226243 120.7/240167 121.6/255132",
+        )
+        assertEquals((0..3) + (6..13) + (15..17), gimme)
+    }
+
     @Test
     fun beatsThatDoNotCarryOnAreNotTrusted() {
         val firsts = listOf(0.0, 90.0, 200.0, 40.0, 130.0, 20.0)

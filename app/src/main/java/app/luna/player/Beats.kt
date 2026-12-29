@@ -99,30 +99,45 @@ private const val ENOUGH = 4 // stretches, so at least two that share no sound
 /**
  * Makes the stretches of one song, [stepMs] apart, agree on where the beat and the bar fall. Each was heard on its own,
  * and beats that only seemed to be there don't carry on from one stretch into the next. So where [ENOUGH] in a row fit
- * one another, the beat is real, even if it is soft. The rest get a strength of 0.
+ * one another, the beat is real, even if it is soft. In a song with such a beat one stretch less will do, if it is a
+ * strong one, because a band loses the beat for a moment at a break. The rest get a strength of 0.
  */
 fun settle(heard: List<Stretch>, stepMs: Double): List<Beats> {
     val firsts = heard.mapIndexed { i, it -> i * stepMs + it.beats.firstMs }
-    // Half beats from the first beat of one stretch to that of the next.
-    fun apart(i: Int) = (firsts[i + 1] - firsts[i]) / (heard[i].beats.periodMs + heard[i + 1].beats.periodMs) * 4
-    fun fits(i: Int) = abs(heard[i].beats.periodMs / heard[i + 1].beats.periodMs - 1) < 0.01 && abs(apart(i) - apart(i).roundToInt()) < 0.16
+    // Half beats from the first beat of one stretch to that of the next. A band's tempo drifts, so this goes by the
+    // middle of what both heard. Counted from their first beats, they would seem to disagree.
+    val apart = (0 until heard.lastIndex).map { i ->
+        val ms = (i + 0.5) * stepMs + Wave.STRETCH_MS / 2
+        2 * ((ms - firsts[i]) / heard[i].beats.periodMs - (ms - firsts[i + 1]) / heard[i + 1].beats.periodMs)
+    }
+    fun off(i: Int) = if (abs(heard[i].beats.periodMs / heard[i + 1].beats.periodMs - 1) < 0.01) abs(apart[i] - apart[i].roundToInt()) else 1.0
 
-    val settled = mutableListOf<Beats>()
-    while (settled.size < heard.size) {
-        val from = settled.size
+    val settled = heard.mapIndexed { i, it -> it.beats.copy(firstMs = firsts[i], strength = 0.0) }.toMutableList()
+    val short = mutableMapOf<Int, Beats>()
+    var from = 0
+    while (from < heard.size) {
         val at = mutableListOf(0) // how many half beats each stretch starts after the first one
-        while (from + at.size < heard.size && fits(from + at.size - 1)) at += at.last() + apart(from + at.size - 1).roundToInt()
-        val run = heard.subList(from, from + at.size)
-        fun together(of: (Stretch) -> DoubleArray) = DoubleArray(HALVES) { half -> run.indices.sumOf { of(run[it])[(half - at[it]).mod(HALVES)] } / run.size }
+        while (from + at.size < heard.size && off(from + at.size - 1) < 0.16) at += at.last() + apart[from + at.size - 1].roundToInt()
+        val run = from until from + at.size
+        from = run.last + 1
+        fun together(of: (Stretch) -> DoubleArray) = DoubleArray(HALVES) { half -> run.sumOf { of(heard[it])[(half - at[it - run.first]).mod(HALVES)] } / run.count() }
         val all = together { it.all }
         val (on, off) = listOf(0, 1).map { half -> (half until HALVES step 2).map { all[it] }.average() }
+        val strength = maxOf(on, off)
+        // A beat no stronger than what falls between two could be either, and half a beat out sounds worse than a plain fade.
+        if (abs(on - off) <= 0.2) continue
+        val enough = run.count() >= ENOUGH
+        if (!enough && (run.count() < ENOUGH - 1 || strength < 1 || (run.first until run.last).any { off(it) > 0.08 })) continue
         // Most music has its kick drum on the first beat of a bar and a snare, without bass, on the second.
         val bass = together { it.bass }
         val bar = ((if (on >= off) 0 else 1) until HALVES step 2).maxBy { bass[it] }
-        // A beat no stronger than what falls between two could be either, and half a beat out sounds worse than a plain fade.
-        val strength = if (run.size >= ENOUGH && abs(on - off) > 0.2) maxOf(on, off) else 0.0
-        run.forEachIndexed { i, it -> settled += Beats(it.beats.periodMs, firsts[from + i] + (bar - at[i]).mod(HALVES) * it.beats.periodMs / 2, strength) }
+        for (i in run) {
+            val period = heard[i].beats.periodMs
+            val beats = Beats(period, firsts[i] + (bar - at[i - run.first]).mod(HALVES) * period / 2, strength)
+            if (enough) settled[i] = beats else short[i] = beats
+        }
     }
+    if (settled.any { it.strength > 0 }) short.forEach { (i, beats) -> settled[i] = beats }
     return settled
 }
 

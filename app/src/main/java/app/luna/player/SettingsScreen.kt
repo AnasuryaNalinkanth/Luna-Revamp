@@ -5,7 +5,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.ListAlt
+import androidx.compose.material.icons.automirrored.rounded.Login
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,44 +29,89 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+/** The rows on the settings page, in order. A new one needs a line here and its page in [SettingsCategoryScreen]. */
+enum class SettingsCategory(val group: String, val icon: ImageVector, val title: String, val about: String) {
+    ACCOUNT("Account", Icons.Rounded.AccountCircle, "YouTube Music", "Sign in and bring your music over"),
+    APPEARANCE("Interface", Icons.Rounded.Palette, "Appearance", "How the mini player looks"),
+    SOUND("Playback", Icons.Rounded.GraphicEq, "Sound quality", "For streaming and for downloads"),
+    MIXING("Playback", Icons.Rounded.Shuffle, "Between songs", "Auto Mix and crossfade"),
+    PLAYER("Playback", Icons.Rounded.PlayCircle, "Player", "Broken songs, and playing after you close Luna"),
+    SUGGESTIONS("Content", Icons.Rounded.AutoAwesome, "Suggestions", "What Home and similar songs can show"),
+    UPDATES("App", Icons.Rounded.SystemUpdate, "Updates", "Your version, and checking for a new one"),
+    ABOUT("App", Icons.Rounded.Info, "About Luna", "Source code and licence"),
+}
+
 @Composable
-fun SettingsScreen() = Column(Modifier.fillMaxSize()) {
-    val context = LocalContext.current
-    val links = LocalUriHandler.current
-    val scope = rememberCoroutineScope()
-    val now by Settings.now.collectAsStateWithLifecycle()
-    var checked by remember { mutableStateOf("Luna ${Updates.version(context)}") }
-    BackBar()
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = Space.wide)) {
-        Text("Account and settings", Modifier.padding(start = Space.edge), style = MaterialTheme.typography.headlineLarge)
-        AccountSettings()
-        SectionTitle("Sound")
-        Quality("Streaming quality", now.streaming) { Settings.change(now.copy(streaming = it)) }
-        Quality("Download quality", now.downloading) { Settings.change(now.copy(downloading = it)) }
-        SectionTitle("Playback")
-        Transitions(now)
-        SettingRow("Keep running when closed", "Music and downloads carry on after you swipe Luna away", { Settings.change(now.copy(runWhenClosed = !now.runWhenClosed)) }) { Switch(now.runWhenClosed, null) }
-        SettingRow("Skip broken songs", "Move on when a song won't play", { Settings.change(now.copy(autoSkip = !now.autoSkip)) }) { Switch(now.autoSkip, null) }
-        SettingRow("Leave out AI songs", "Keeps known AI artists out of Home and similar songs", { Settings.change(now.copy(hideAi = !now.hideAi)) }) { Switch(now.hideAi, null) }
-        SectionTitle("Mini player")
-        MiniStyles(now.miniPlayer) { Settings.change(now.copy(miniPlayer = it)) }
-        SectionTitle("About")
-        SettingRow("Check for updates", checked, {
-            scope.launch {
-                checked = "Checking…"
-                checked = try {
-                    if (Updates.check(context)) "There's a new version" else "Luna ${Updates.version(context)} is the newest version"
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    "Couldn't reach GitHub. Try again later."
-                }
+fun SettingsScreen() = SettingsPage("Settings") {
+    val luna = LocalLuna.current
+    SettingsCategory.entries.groupBy { it.group }.forEach { (group, categories) ->
+        Text(group, Modifier.padding(start = Space.edge, top = Space.wide, bottom = Space.small), style = MaterialTheme.typography.labelLarge, color = Night.lilac)
+        categories.forEach { category ->
+            SettingRow(category.icon, category.title, category.about, { luna.open(Page.SettingsPart(category)) }) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Night.quiet)
             }
-        })
-        SettingRow("AI artist list", "From Ammit, with data from Soul Over AI and loved.music (CC BY 4.0) and others", { links.openUri("https://github.com/AnasuryaNalinkanth/Luna-Revamp/blob/main/app/src/main/res/raw/ai_artists.txt") })
-        SettingRow("Source code", "Luna is free software under the GPL-3.0", { links.openUri("https://github.com/AnasuryaNalinkanth/Luna-Revamp") })
+        }
     }
 }
+
+@Composable
+fun SettingsCategoryScreen(category: SettingsCategory) = SettingsPage(category.title) {
+    val links = LocalUriHandler.current
+    val now by Settings.now.collectAsStateWithLifecycle()
+    when (category) {
+        SettingsCategory.ACCOUNT -> AccountSettings()
+        SettingsCategory.APPEARANCE -> {
+            Text("Mini player", Modifier.padding(start = Space.edge, bottom = Space.medium), style = MaterialTheme.typography.titleLarge)
+            MiniStyles(now.miniPlayer) { Settings.change(now.copy(miniPlayer = it)) }
+        }
+        SettingsCategory.SOUND -> {
+            Choice("Streaming", qualities, now.streaming) { Settings.change(now.copy(streaming = it)) }
+            Choice("Downloads", qualities, now.downloading) { Settings.change(now.copy(downloading = it)) }
+        }
+        SettingsCategory.MIXING -> Transitions(now)
+        SettingsCategory.PLAYER -> {
+            SwitchRow(Icons.Rounded.SkipNext, "Skip broken songs", "Move on when a song won't play", now.autoSkip) { Settings.change(now.copy(autoSkip = it)) }
+            SwitchRow(Icons.Rounded.PlayCircle, "Keep running when closed", "Music and downloads carry on after you swipe Luna away", now.runWhenClosed) { Settings.change(now.copy(runWhenClosed = it)) }
+        }
+        SettingsCategory.SUGGESTIONS -> {
+            SwitchRow(Icons.Rounded.FilterAlt, "Leave out AI songs", "Keeps known AI artists out of Home and similar songs", now.hideAi) { Settings.change(now.copy(hideAi = it)) }
+            SettingRow(Icons.AutoMirrored.Rounded.ListAlt, "AI artist list", "From Ammit, with data from Soul Over AI and loved.music (CC BY 4.0) and others", { links.openUri("https://github.com/AnasuryaNalinkanth/Luna-Revamp/blob/main/app/src/main/res/raw/ai_artists.txt") })
+        }
+        SettingsCategory.UPDATES -> UpdateSettings()
+        SettingsCategory.ABOUT -> SettingRow(Icons.Rounded.Code, "Source code", "Luna is free software under the GPL-3.0", { links.openUri("https://github.com/AnasuryaNalinkanth/Luna-Revamp") })
+    }
+}
+
+@Composable
+private fun UpdateSettings() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var checked by remember { mutableStateOf("Luna ${Updates.version(context)}") }
+    SettingRow(Icons.Rounded.SystemUpdate, "Check for updates", checked, {
+        scope.launch {
+            checked = "Checking…"
+            checked = try {
+                if (Updates.check(context)) "There's a new version" else "Luna ${Updates.version(context)} is the newest version"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Couldn't reach GitHub. Try again later."
+            }
+        }
+    })
+}
+
+@Composable
+private fun SettingsPage(title: String, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize()) {
+    BackBar()
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = Space.wide)) {
+        Text(title, Modifier.padding(start = Space.edge, end = Space.edge, bottom = Space.large), style = MaterialTheme.typography.headlineLarge)
+        content()
+    }
+}
+
+private val qualities = mapOf(AudioQuality.LOW to "Save data", AudioQuality.AUTO to "Auto", AudioQuality.HIGH to "Best")
+private val transitions = mapOf(Transition.OFF to "Off", Transition.CROSSFADE to "Crossfade", Transition.MIX to "Auto Mix")
 
 @Composable
 private fun AccountSettings() {
@@ -65,7 +119,7 @@ private fun AccountSettings() {
     val account by Account.state.collectAsStateWithLifecycle()
     val profile by Account.profile.collectAsStateWithLifecycle()
     var leaving by remember { mutableStateOf(false) }
-    Row(Modifier.padding(start = Space.edge, end = Space.edge, top = Space.edge, bottom = Space.small), Arrangement.spacedBy(Space.large), Alignment.CenterVertically) {
+    Row(Modifier.padding(start = Space.edge, end = Space.edge, bottom = Space.small), Arrangement.spacedBy(Space.large), Alignment.CenterVertically) {
         Avatar(64.dp)
         Column(verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
             Text(if (account == Account.State.SignedOut) "Not signed in" else profile?.name ?: "Signed in", style = MaterialTheme.typography.titleLarge)
@@ -73,11 +127,11 @@ private fun AccountSettings() {
         }
     }
     when (val now = account) {
-        Account.State.SignedOut -> SettingRow("Sign in", "Copy your likes, albums and playlists into Luna", { luna.open(Page.SignIn) })
-        is Account.State.Importing -> SettingRow("Bringing in your music", now.step, {}) { CircularProgressIndicator(Modifier.size(24.dp)) }
-        is Account.State.SignedIn -> SettingRow("Refresh your music", now.about, Account::import)
+        Account.State.SignedOut -> SettingRow(Icons.AutoMirrored.Rounded.Login, "Sign in", "Copy your likes, albums and playlists into Luna", { luna.open(Page.SignIn) })
+        is Account.State.Importing -> SettingRow(Icons.Rounded.Sync, "Bringing in your music", now.step, {}) { CircularProgressIndicator(Modifier.size(24.dp)) }
+        is Account.State.SignedIn -> SettingRow(Icons.Rounded.Sync, "Refresh your music", now.about, Account::import)
     }
-    if (account != Account.State.SignedOut) SettingRow("Sign out", "Forgets the sign-in", { leaving = true })
+    if (account != Account.State.SignedOut) SettingRow(Icons.AutoMirrored.Rounded.Logout, "Sign out", "Forgets the sign-in", { leaving = true })
     if (leaving) AlertDialog(
         onDismissRequest = { leaving = false },
         confirmButton = { DialogButton("Keep") { leaving = false; Account.signOut() } },
@@ -89,7 +143,7 @@ private fun AccountSettings() {
 
 @Composable
 private fun Transitions(now: Settings.Values) {
-    Choice("Between songs", listOf(Transition.OFF to "Off", Transition.CROSSFADE to "Crossfade", Transition.MIX to "Auto Mix"), now.transition) { Settings.change(now.copy(transition = it)) }
+    Choice("When a song ends", transitions, now.transition) { Settings.change(now.copy(transition = it)) }
     if (now.transition == Transition.MIX) Text(
         "Mixes like a DJ: matches the tempo, lines up the bars and swaps the bass, or echoes out when two tempos are too far apart. Songs without a clear beat get a crossfade, and albums play as they are. Uses some extra data to listen ahead.",
         Modifier.padding(horizontal = Space.edge), style = MaterialTheme.typography.bodySmall, color = Night.quiet,
@@ -104,15 +158,11 @@ private fun Transitions(now: Settings.Values) {
 }
 
 @Composable
-private fun Quality(title: String, chosen: AudioQuality, onChoose: (AudioQuality) -> Unit) =
-    Choice(title, listOf(AudioQuality.LOW to "Save data", AudioQuality.AUTO to "Automatic", AudioQuality.HIGH to "Best"), chosen, onChoose)
-
-@Composable
-private fun <T> Choice(title: String, names: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Unit) {
+private fun <T> Choice(title: String, names: Map<T, String>, chosen: T, onChoose: (T) -> Unit) {
     Column(Modifier.padding(horizontal = Space.edge, vertical = Space.medium)) {
         Text(title, Modifier.padding(bottom = Space.medium), style = MaterialTheme.typography.bodyLarge)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            names.forEachIndexed { index, (value, name) ->
+            names.entries.forEachIndexed { index, (value, name) ->
                 SegmentedButton(value == chosen, { onChoose(value) }, SegmentedButtonDefaults.itemShape(index, names.size)) { Text(name, maxLines = 1) }
             }
         }
@@ -120,9 +170,14 @@ private fun <T> Choice(title: String, names: List<Pair<T, String>>, chosen: T, o
 }
 
 @Composable
-private fun SettingRow(title: String, text: String, onClick: () -> Unit, end: @Composable () -> Unit = {}) =
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = Space.edge, vertical = Space.medium), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = Space.large), Arrangement.spacedBy(Space.tiny)) {
+private fun SwitchRow(icon: ImageVector, title: String, text: String, on: Boolean, onChange: (Boolean) -> Unit) =
+    SettingRow(icon, title, text, {}, Modifier.toggleable(on, role = Role.Switch, onValueChange = onChange)) { Switch(on, null) }
+
+@Composable
+private fun SettingRow(icon: ImageVector, title: String, text: String, onClick: () -> Unit, tap: Modifier = Modifier.clickable(onClick = onClick), end: @Composable () -> Unit = {}) =
+    Row(Modifier.fillMaxWidth().then(tap).padding(horizontal = Space.edge, vertical = Space.medium), Arrangement.spacedBy(Space.large), Alignment.CenterVertically) {
+        Icon(icon, null, tint = Night.lilac)
+        Column(Modifier.weight(1f), Arrangement.spacedBy(Space.tiny)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(text, style = MaterialTheme.typography.bodySmall, color = Night.quiet)
         }

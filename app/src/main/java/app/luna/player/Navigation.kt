@@ -10,6 +10,7 @@ sealed interface Page {
     @Serializable data object Liked : Page
     @Serializable data object Downloaded : Page
     @Serializable data object Settings : Page
+    @Serializable data class SettingsPart(val part: SettingsCategory) : Page
     @Serializable data object SignIn : Page
 }
 

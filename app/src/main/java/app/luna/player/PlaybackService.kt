@@ -76,6 +76,7 @@ class PlaybackService : MediaSessionService() {
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
+            .withFinePositions()
             .build()
         // Lets supported phones decode on their low-power audio chip. Its clock is too coarse to blend songs by.
         scope.launch {

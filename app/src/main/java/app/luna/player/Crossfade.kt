@@ -32,7 +32,7 @@ import kotlin.math.sin
  */
 @OptIn(UnstableApi::class)
 class Crossfade(context: Context, private val main: Player, sources: MediaSource.Factory, private val scope: CoroutineScope) {
-    private val lazyHelper = lazy { ExoPlayer.Builder(context, sources).build() }
+    private val lazyHelper = lazy { ExoPlayer.Builder(context, sources).withFinePositions().build() }
     private val clips = ProgressiveMediaSource.Factory(FileDataSource.Factory())
     private val helper by lazyHelper // never made while crossfade is off
 
@@ -350,6 +350,14 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         const val LATE_MS = 800L
     }
 }
+
+/**
+ * Has a player say where it is every 10 ms. Media3 sleeps for up to a quarter of a second otherwise, and then volumes
+ * move in steps and two players can't be lined up closely.
+ * shortcut: this wakes the phone more often while music plays, upgrade by guessing between positions if it costs battery.
+ */
+@OptIn(UnstableApi::class)
+internal fun ExoPlayer.Builder.withFinePositions() = experimentalSetDynamicSchedulingEnabled(false)
 
 /** A short song gets a shorter blend, so the ones at its start and end cannot meet. */
 internal fun fadeFor(seconds: Int, lengthMs: Long) = minOf(seconds * 1000L, lengthMs / 3)

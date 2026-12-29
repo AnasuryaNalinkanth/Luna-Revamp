@@ -32,13 +32,17 @@ class PlayerUi(val player: Player) {
         private set
     var error by mutableStateOf<PlaybackException?>(null)
         private set
+    /** Goes up with every jump to another place, which a paused player says nothing else about. */
+    var jumps by mutableIntStateOf(0)
+        private set
     val song get() = queue.getOrNull(index)
 
     init {
         read(true)
     }
 
-    fun read(queueChanged: Boolean) {
+    fun read(queueChanged: Boolean, jumped: Boolean = false) {
+        if (jumped) jumps++
         if (queueChanged) queue = List(player.mediaItemCount) { player.getMediaItemAt(it).toSong() }
         index = player.currentMediaItemIndex
         playing = player.isPlaying
@@ -131,7 +135,7 @@ fun rememberPlayerUi(): PlayerUi? {
         future.addListener({
             val new = PlayerUi(runCatching { future.get() }.getOrNull() ?: return@addListener)
             new.player.addListener(object : Player.Listener {
-                override fun onEvents(player: Player, events: Player.Events) = new.read(events.contains(Player.EVENT_TIMELINE_CHANGED))
+                override fun onEvents(player: Player, events: Player.Events) = new.read(events.contains(Player.EVENT_TIMELINE_CHANGED), events.contains(Player.EVENT_POSITION_DISCONTINUITY))
             })
             ui = new
         }, context.mainExecutor)
@@ -144,7 +148,7 @@ fun rememberPlayerUi(): PlayerUi? {
 @Composable
 fun rememberPosition(ui: PlayerUi): Long {
     var position by remember { mutableLongStateOf(ui.player.currentPosition) }
-    LaunchedEffect(ui, ui.playing, ui.song?.id) {
+    LaunchedEffect(ui, ui.playing, ui.song?.id, ui.jumps) {
         do {
             position = ui.player.currentPosition
             delay(500)

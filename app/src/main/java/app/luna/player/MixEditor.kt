@@ -115,7 +115,7 @@ private fun Editor(page: Page.MixEditor, old: Wave, new: Wave, start: CustomMix,
 
     // Its own player, so trying things out leaves the queue alone. Android pauses the queue while this one plays.
     val preview = remember {
-        ExoPlayer.Builder(context).build().apply {
+        ExoPlayer.Builder(context).experimentalSetDynamicSchedulingEnabled(false).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             setHandleAudioBecomingNoisy(true)
             repeatMode = Player.REPEAT_MODE_ONE

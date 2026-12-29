@@ -34,12 +34,16 @@ import kotlin.math.sin
  */
 @OptIn(UnstableApi::class)
 class Crossfade(context: Context, private val main: Player, sources: MediaSource.Factory, private val scope: CoroutineScope) {
-    private val lazyHelper = lazy { ExoPlayer.Builder(context, sources).withFinePositions().build() }
+    private val lazyHelper = lazy { ExoPlayer.Builder(context, sources).setRenderersFactory(FineRenderers(context)).build() }
     private val clips = ProgressiveMediaSource.Factory(FileDataSource.Factory())
     private val helper by lazyHelper // never made while crossfade is off
 
     /** The queue entry, the song after it and the place the helper is ready to play from. */
     private var loaded: Any? = null
+        set(value) {
+            field = value
+            FineRenderers.blending = value != null
+        }
 
     /** What the clip in the helper was made from. Null when it holds the old song instead. */
     private var clipMix: CustomMix? = null
@@ -66,6 +70,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
     suspend fun record() = AudioCheck.record(main, { if (lazyHelper.isInitialized()) helper else null }, { clipMix })
 
     fun release() {
+        loaded = null
         if (lazyHelper.isInitialized()) helper.release()
     }
 
@@ -376,14 +381,6 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         const val LATE_MS = 800L
     }
 }
-
-/**
- * Has a player say where it is every 10 ms. Media3 sleeps for up to a quarter of a second otherwise, and then volumes
- * move in steps and two players can't be lined up closely.
- * shortcut: this wakes the phone more often while music plays, upgrade by guessing between positions if it costs battery.
- */
-@OptIn(UnstableApi::class)
-internal fun ExoPlayer.Builder.withFinePositions() = experimentalSetDynamicSchedulingEnabled(false)
 
 /** A short song gets a shorter blend, so the ones at its start and end cannot meet. */
 internal fun fadeFor(seconds: Int, lengthMs: Long) = minOf(seconds * 1000L, lengthMs / 3)

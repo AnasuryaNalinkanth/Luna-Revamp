@@ -49,6 +49,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -169,12 +171,14 @@ private fun MiniPlayer(ui: PlayerUi, style: MiniStyle, onOpen: () -> Unit) {
 @Composable
 private fun MiniDisc(ui: PlayerUi, onOpen: () -> Unit) {
     rememberTint(ui.song?.artwork) // so the player opens in the right colours
+    val mixing = isMixing(ui)
     Box(Modifier.swipesUp(onOpen).size(60.dp), Alignment.Center) {
         Ring(ui, if (ui.error != null) Night.warning else Night.lilac, Night.deepPurple, Modifier.matchParentSize())
         SkipSwipe(ui, Modifier.clip(CircleShape)) {
             Box(contentAlignment = Alignment.Center) {
                 Cover(it?.artwork, 48.dp, shape = CircleShape)
-                PlayPause(ui, 48.dp, Night.sky.copy(alpha = 0.5f), Night.moon, onHold = onOpen)
+                // No room to write it, so only screen readers say it.
+                Box(Modifier.semantics(mergeDescendants = true) { if (mixing) stateDescription = "Mix in progress" }) { PlayPause(ui, 48.dp, Night.sky.copy(alpha = 0.5f), Night.moon, onHold = onOpen) }
             }
         }
     }
@@ -202,7 +206,7 @@ private fun Playing(ui: PlayerUi, cover: Dp, corner: Dp, tint: Tint, modifier: M
             Text(song.title, Modifier.basicMarquee(), maxLines = 1, style = title, color = tint.moon)
             val failed = ui.error != null && song == ui.song
             Text(
-                if (failed) errorText(song) else song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                if (failed) errorText(song) else if (isMixing(ui)) "Mix in progress..." else song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall, color = if (failed) Night.warning else tint.quiet,
             )
         }

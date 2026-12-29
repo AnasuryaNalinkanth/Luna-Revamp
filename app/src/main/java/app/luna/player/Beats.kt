@@ -186,7 +186,42 @@ private fun sudden(rise: FloatArray): FloatArray {
     }
 }
 
-private const val TURN = 2048
+private const val NOTES = 8192 // samples, enough to tell low notes apart
+private val MAJOR = doubleArrayOf(.748, .060, .488, .082, .670, .460, .096, .715, .104, .366, .057, .400) // Temperley's key profiles
+private val MINOR = doubleArrayOf(.712, .084, .474, .618, .049, .460, .105, .747, .404, .067, .133, .330)
+
+/**
+ * The key as DJs number it, from 0 to 11 around the circle of fifths. A major key and the minor one with the same notes
+ * share a number, and songs a step apart or less go together. Null when there are no notes to hear.
+ */
+fun findKey(sound: FloatArray, rate: Int): Int? {
+    val shape = FloatArray(NOTES) { (0.5 - 0.5 * cos(2 * PI * it / NOTES)).toFloat() }
+    val bins = 60 * NOTES / rate..1000 * NOTES / rate
+    val notes = DoubleArray(12)
+    for (at in 0..sound.size - NOTES step NOTES) {
+        val re = FloatArray(NOTES) { sound[at + it] * shape[it] }
+        val im = FloatArray(NOTES)
+        fft(re, im)
+        val loud = DoubleArray(bins.last + 2) { sqrt((re[it] * re[it] + im[it] * im[it]).toDouble()) }
+        val peaks = bins.filter { loud[it] > loud[it - 1] && loud[it] >= loud[it + 1] }
+        val all = peaks.sumOf { loud[it] }
+        if (all < 1e-3) continue
+        for (bin in peaks) {
+            val note = 69 + 12 * ln(bin.toDouble() * rate / NOTES / 440) / ln(2.0)
+            // Between two notes it says little about either.
+            notes[note.roundToInt() % 12] += loud[bin] / all * (1 - 2 * abs(note - note.roundToInt()))
+        }
+    }
+    if (notes.sum() == 0.0) return null
+    fun fit(key: DoubleArray, root: Int): Double {
+        val (a, b) = notes.average() to key.average()
+        return (0 until 12).sumOf { (notes[(it + root) % 12] - a) * (key[it] - b) } / sqrt(key.sumOf { (it - b) * (it - b) })
+    }
+    val (root, _) = (0 until 12).flatMap { listOf(it to fit(MAJOR, it), (it + 3) % 12 to fit(MINOR, it)) }.maxBy { it.second }
+    return root * 7 % 12
+}
+
+private const val TURN = 8192
 private val COS = FloatArray(TURN) { cos(2 * PI * it / TURN).toFloat() }
 
 /** In place, for sizes that are a power of two, up to [TURN]. */

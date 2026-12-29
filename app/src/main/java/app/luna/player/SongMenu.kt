@@ -64,8 +64,8 @@ private fun Actions(menu: SongMenu, onClose: () -> Unit, onStep: (Step) -> Unit)
     Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
         if (menu.queueIndex != null && player != null) {
             val index = menu.queueIndex
-            if (index > 0) action(Icons.Rounded.ArrowUpward, "Move up") { player.player.moveMediaItem(index, index - 1) }
-            if (index < player.queue.lastIndex) action(Icons.Rounded.ArrowDownward, "Move down") { player.player.moveMediaItem(index, index + 1) }
+            if (index > 0) action(Icons.Rounded.ArrowUpward, "Move up") { player.move(index, index - 1) }
+            if (index < player.queue.lastIndex) action(Icons.Rounded.ArrowDownward, "Move down") { player.move(index, index + 1) }
             action(Icons.Rounded.RemoveCircleOutline, "Remove from queue") {
                 player.player.removeMediaItem(index)
                 luna.say("Removed from the queue") { player.player.addMediaItem(index.coerceAtMost(player.player.mediaItemCount), song.toMediaItem()) }

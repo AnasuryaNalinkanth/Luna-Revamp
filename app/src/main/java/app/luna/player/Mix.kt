@@ -55,6 +55,24 @@ private fun Wave.lift(ms: Double, span: Double): Double {
     return listOf(bass, middle, treble).map { level(it, ms, to) - level(it, from, ms) }.average()
 }
 
+/**
+ * How well [new] would follow [old], by what DJs look at, in their order: a tempo to play both at, then keys that go
+ * together, then about the same energy. 0 when they can't play together at all. [new] may be only the start of a song.
+ */
+internal fun match(old: Wave, new: Wave): Int {
+    val (out, into) = old.beatsAt(old.endMs) to new.beatsAt(new.startMs)
+    if (out.strength < STEADY || into.strength < STEADY || abs(stretchFor(out, into) - 1) > MOST_STRETCH) return 0
+    val steps = if (old.key == null || new.key == null) 6 else (old.key - new.key).mod(12).let { minOf(it, 12 - it) }
+    fun energy(wave: Wave, fromMs: Double) = listOf(wave.bass, wave.middle, wave.treble).map { level(it, fromMs, fromMs + 30_000) }.average()
+    val change = abs(energy(old, old.endMs - 30_000) - energy(new, new.startMs))
+    return 4 + (if (steps <= 1) KEYS_FIT else 0) + if (change < 0.1) 1 else 0
+}
+
+private const val KEYS_FIT = 2
+
+/** Close in tempo and key, so there is no need to look further. */
+internal const val GOOD_MATCH = 4 + KEYS_FIT
+
 /** Average loudness from 0 to 1. Outside the song it is silent. */
 private fun level(part: ByteArray, fromMs: Double, toMs: Double): Double =
     ((fromMs / Wave.COLUMN_MS).roundToInt() until (toMs / Wave.COLUMN_MS).roundToInt()).map { part.getOrElse(it) { 0 }.toInt() }.average() / 100

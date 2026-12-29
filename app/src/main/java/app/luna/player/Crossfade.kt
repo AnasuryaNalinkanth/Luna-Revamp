@@ -48,6 +48,8 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
     /** The song whose end is being listened to, and where a fade of it can end. */
     private var ending: Pair<String, Deferred<Long?>>? = null
 
+    private val nextSong = NextSong(context, main, scope)
+
     suspend fun run() {
         while (true) delay(step())
     }
@@ -123,6 +125,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         val key = Waves.key(old) to Waves.key(new)
         auto?.takeIf { it.first == key }?.second?.let { return if (it.isCompleted) it.await() else null }
         if (main.currentPosition < 10_000 && length > 90_000) return null // it may still be skipped, and listening costs data
+        if (!nextSong.isSettled()) return null
         auto?.second?.cancel()
         auto = key to scope.async {
             try {

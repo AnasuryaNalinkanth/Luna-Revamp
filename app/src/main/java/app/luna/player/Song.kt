@@ -91,9 +91,10 @@ fun MediaItem.toSong() = Song(
 
 private const val SUGGESTED = "suggested"
 
-/** Marks a song Luna queued by itself. shortcut: forgotten when Luna restarts, save it with the queue if that bothers anyone. */
-fun MediaItem.suggested(): MediaItem {
-    val extras = Bundle(mediaMetadata.extras ?: Bundle()).apply { putBoolean(SUGGESTED, true) }
+/** Marks a song Luna queued by itself, which it may then move. */
+fun MediaItem.suggested(yes: Boolean = true): MediaItem {
+    if (yes == isSuggested) return this
+    val extras = Bundle(mediaMetadata.extras ?: Bundle()).apply { putBoolean(SUGGESTED, yes) }
     return buildUpon().setMediaMetadata(mediaMetadata.buildUpon().setExtras(extras).build()).build()
 }
 

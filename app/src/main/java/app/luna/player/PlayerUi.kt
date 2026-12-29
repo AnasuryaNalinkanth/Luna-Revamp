@@ -97,6 +97,13 @@ class PlayerUi(val player: Player) {
         player.replaceMediaItems(next, player.mediaItemCount, (next until player.mediaItemCount).map(player::getMediaItemAt).shuffled())
     }
 
+    /** A song the listener moved is theirs, so Luna no longer moves it to where it would mix better. */
+    fun move(from: Int, to: Int) {
+        player.moveMediaItem(from, to)
+        val song = player.getMediaItemAt(to)
+        if (song.isSuggested && to != player.currentMediaItemIndex) player.replaceMediaItem(to, song.suggested(false))
+    }
+
     fun cycleRepeat() {
         player.repeatMode = when (repeat) {
             Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL

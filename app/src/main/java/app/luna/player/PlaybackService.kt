@@ -89,7 +89,7 @@ class PlaybackService : MediaSessionService() {
 
         queueFile = QueueFile(File(filesDir, "queue.json"))
         queueFile.load()?.let {
-            player.setMediaItems(it.songs.mapIndexed { i, song -> song.toMediaItem().from(it.playlists.getOrNull(i)) }, it.index, it.positionMs)
+            player.setMediaItems(it.songs.mapIndexed { i, song -> song.toMediaItem().from(it.playlists.getOrNull(i)).suggested(it.suggested.getOrElse(i) { false }) }, it.index, it.positionMs)
             player.repeatMode = it.repeatMode
         }
         player.addListener(object : Player.Listener {
@@ -175,6 +175,7 @@ class PlaybackService : MediaSessionService() {
         player.currentPosition,
         player.repeatMode,
         List(player.mediaItemCount) { player.getMediaItemAt(it).playlist },
+        List(player.mediaItemCount) { player.getMediaItemAt(it).isSuggested },
     )
 
     /** Keeps the music going: when the last song starts, similar ones are added after it. */

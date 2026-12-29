@@ -310,7 +310,7 @@ private fun Queue(ui: PlayerUi) {
     val reorder = rememberReorder(ui.queue, list)
     Text("Queue", Modifier.padding(start = Space.edge, bottom = Space.medium), style = MaterialTheme.typography.titleLarge)
     LazyColumn(state = list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
-        reorderable(reorder, ui.player::moveMediaItem) { index, song ->
+        reorderable(reorder, ui::move) { index, song ->
             SongRow(song, { ui.playAt(index) }, Modifier.weight(1f), SongMenu(song, queueIndex = index), index == ui.index)
         }
     }

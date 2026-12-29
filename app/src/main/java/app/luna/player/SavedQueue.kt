@@ -14,6 +14,8 @@ data class SavedQueue(
     val repeatMode: Int = 0,
     /** For each song, the listener's playlist it was queued from. */
     val playlists: List<Long?> = emptyList(),
+    /** For each song, whether Luna added it by itself. */
+    val suggested: List<Boolean> = emptyList(),
 )
 
 /** The queue on disk. AtomicFile keeps the previous copy if the app is killed while saving. */

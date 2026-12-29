@@ -41,6 +41,9 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
         }
     }
 
+    /** Bytes asked for so far. */
+    val fetched get() = pieces.fetched
+
     val lengthMs = format.getLong(MediaFormat.KEY_DURATION) / 1000
 
     fun read(fromMs: Long, lengthMs: Long): Sound {
@@ -158,6 +161,8 @@ private class Pieces(private val source: DataSource.Factory, private val uri: Ur
 
     /** Why the last read failed. Android keeps that to itself and acts as if the song ended there. */
     var failure: IOException? = null
+
+    val fetched get() = kept.values.sumOf { it.size }
 
     private val total by lazy { source.createDataSource().run { try { open(DataSpec(this@Pieces.uri)) } finally { close() } } }
 

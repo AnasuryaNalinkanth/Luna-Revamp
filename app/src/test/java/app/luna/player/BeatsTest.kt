@@ -6,6 +6,7 @@ import org.junit.Test
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -103,5 +104,20 @@ class BeatsTest {
             val wave = wave(Sound(FloatArray(rate * 180) { random.nextFloat() - 0.5f }, rate, 0.0))
             assertTrue("seed $seed", wave.bars.none { it.strength >= STEADY })
         }
+    }
+
+    @Test
+    fun hearsWhichKeysGoTogether() {
+        /** Four chords, each given by its notes counted from C. */
+        fun key(vararg chords: List<Int>) = findKey(FloatArray(rate * 32) { i ->
+            chords[i / (rate * 2) % chords.size].sumOf { sin(2 * PI * 261.63 * 2.0.pow(it / 12.0) * i / rate) }.toFloat() / 10
+        }, rate)
+        fun List<Int>.up(by: Int) = map { it + by }
+        val (major, minor) = listOf(0, 4, 7) to listOf(0, 3, 7)
+        val c = key(major, major.up(5), major.up(7), major)
+        assertEquals(0, c)
+        assertEquals("A minor has the same notes", c, key(minor.up(-3), minor.up(2), major.up(-5), minor.up(-3)))
+        assertEquals("G major is one step on", 1, key(major.up(7), major.up(0), major.up(2), major.up(7)))
+        assertEquals(null, findKey(FloatArray(rate * 10), rate))
     }
 }

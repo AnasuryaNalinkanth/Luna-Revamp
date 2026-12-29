@@ -17,8 +17,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.PI
@@ -47,6 +49,9 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
 
     /** The songs Auto Mix is choosing for, and what it chose. */
     private var auto: Pair<Pair<String, String>, Deferred<CustomMix?>>? = null
+
+    /** The songs whose saved mix is being put on the beat. */
+    private var aligning: Pair<Pair<String, String>, Job>? = null
 
     /** The song whose end is being listened to, and where a fade of it can end. */
     private var ending: Pair<String, Deferred<Long?>>? = null
@@ -82,7 +87,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             return 500
         }
         val mix = when (handover.style) {
-            Handover.Style.CUSTOM -> handover.custom
+            Handover.Style.CUSTOM -> handover.custom.also { if (it != null && handover.misheard) align(item, next, it, length) }
             Handover.Style.AUTO -> auto(item.mediaId, next.mediaId, length)
             else -> null
         }
@@ -146,6 +151,26 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             }
         }
         return null
+    }
+
+    /** Puts a mix saved while songs were heard too early on the beat. It plays as it was saved until that is done. */
+    private fun align(old: MediaItem, new: MediaItem, mix: CustomMix, length: Long) {
+        val playlist = old.playlist ?: return
+        val key = Waves.key(old.mediaId) to Waves.key(new.mediaId)
+        if (aligning?.first == key || main.currentPosition < 10_000 && length > 90_000) return
+        aligning?.second?.cancel()
+        aligning = key to scope.launch {
+            try {
+                val heard = Waves.of(old.mediaId) to Waves.of(new.mediaId)
+                // A change makes the clip again, so close to the mix it waits until the song is over.
+                while (main.currentMediaItem?.mediaId == old.mediaId && mix.startsMs - main.currentPosition < REMAKE_MS) delay(1000)
+                Library.alignMix(playlist, old.toSong(), new.toSong(), heard)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("LunaMix", "Could not check a saved mix: ${e.message}")
+            }
+        }
     }
 
     /** Like [step], for a mix that is made ahead as a clip. Null when it cannot be played, and an ordinary fade has to do. */
@@ -343,6 +368,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
     private companion object {
         const val LOAD_AHEAD_MS = 15_000L
         const val MAKE_AHEAD_MS = 90_000L
+        const val REMAKE_MS = 45_000 // time to make a clip again and load it
         const val READINGS = 30 // about a second
         const val CATCH_UP_MS = 1000.0
         const val CLOSE_MS = 20 // two drum hits further apart than this start to sound like two

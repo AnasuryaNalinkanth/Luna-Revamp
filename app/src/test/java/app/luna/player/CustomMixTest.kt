@@ -119,4 +119,45 @@ class CustomMixTest {
         val moved = CustomMix.first(old, new)!!.run { copy(outMs = outMs - 500) }.fitted(old, new)
         for (bars in CustomMix.LENGTHS) assertEquals(1500.0, (moved.copy(bars = bars).fitted(old, new).outMs - 250).mod(2000.0), 0.01)
     }
+
+    @Test
+    fun aMixSavedWithLateBeatsMovesOntoThem() {
+        // Heard 103 and 28 ms too early, and the bars of the old song guessed a beat differently.
+        val (old, new) = song(120.0) to song(125.0)
+        val (oldNow, newNow) = song(120.0, 250.0 + 103 + 500) to song(125.0, 250.0 + 28)
+        val nudged = CustomMix.first(old, new)!!.with(CustomMix.Preset.MELT).copy(bars = 4).run { copy(outMs = outMs - 20_500, inMs = inMs + 480) }.fitted(old, new)
+        val mix = nudged.aligned(oldNow, newNow)
+        assertEquals(nudged.outMs + 103, mix.outMs, 0.01)
+        assertEquals(nudged.inMs + 28, mix.inMs, 0.01)
+        assertEquals(nudged, mix.copy(outMs = nudged.outMs, inMs = nudged.inMs))
+        assertEquals(mix, mix.aligned(oldNow, newNow))
+    }
+
+    @Test
+    fun aMixIsLeftAloneWhenItsNewPlaceWouldBeAGuess() {
+        val (old, new) = song(120.0) to song(125.0)
+        val mix = CustomMix.first(old, new)!!
+        assertEquals(mix, mix.aligned(song(120.0, 350.0, strength = 0.0), new)) // no beat to trust
+        assertEquals(mix, mix.aligned(old, song(125.0, 350.0, strength = 0.0)))
+        assertEquals(mix, mix.aligned(song(120.0, 450.0), new)) // too far to be the old fault
+        assertEquals(mix, mix.aligned(song(116.0, 250.0), new)) // another tempo
+    }
+
+    @Test
+    fun aSavedMixIsMovedOnlyOnce() {
+        val (from, to) = Song("a", "A", "") to Song("b", "B", "")
+        val (old, new) = song(120.0) to song(125.0)
+        val custom = CustomMix.first(old, new)!!
+        // As it was saved before: no word of having been aligned, and another pair beside it.
+        val other = Handover(Handover.Style.FADE, 9)
+        val json = lunaJson.encodeToString(PlaylistMix(true).with(from, to, Handover(Handover.Style.FADE, 6, custom)).with(to, from, other))
+        assertTrue("aligned" !in json)
+        val once = lunaJson.decodeFromString<PlaylistMix>(json).aligned(from, to, song(120.0, 300.0) to new)
+        assertEquals(custom.outMs + 50, once.between(from, to).custom!!.outMs, 0.01)
+        assertEquals(Handover.Style.FADE, once.between(from, to).style)
+        assertEquals(other, once.between(to, from))
+        val saved = lunaJson.decodeFromString<PlaylistMix>(lunaJson.encodeToString(once))
+        assertEquals(once, saved.aligned(from, to, song(120.0, 350.0) to new))
+        assertEquals(once, once.aligned(to, from, new to old)) // nothing made by hand there
+    }
 }

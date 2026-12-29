@@ -260,25 +260,30 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         val readings = mutableListOf<Double>()
         var met = false
         var last: Double? = null
-        var wait = 0
+        var readFrom = 0L
         var catchUpEnds = Long.MAX_VALUE
         while (!until(met)) {
             if (interrupted(song)) return false
-            if (SystemClock.elapsedRealtime() >= catchUpEnds) {
+            val now = SystemClock.elapsedRealtime()
+            if (now >= catchUpEnds) {
                 player.setPlaybackSpeed(1f)
                 catchUpEnds = Long.MAX_VALUE
-                wait = 15 // sound already on its way still has the old speed
+                readFrom = now + 450 // sound already on its way still has the old speed
             }
             if (main.isPlaying && helper.isPlaying) {
                 val ahead = player.currentPosition - target()
                 if (last != null && abs(ahead - last) > 2000) return false
                 last = ahead
-                if (catchUpEnds == Long.MAX_VALUE && wait-- <= 0) readings += ahead
+                if (catchUpEnds == Long.MAX_VALUE && now >= readFrom) {
+                    if (readings.isEmpty()) readFrom = now
+                    readings += ahead
+                }
             } else {
                 last = null // loading
                 readings.clear()
             }
-            if (readings.size == READINGS) {
+            // By the clock, because a busy screen can leave only a third of the readings, and there is little time to meet.
+            if (readings.size >= READINGS && now - readFrom >= READ_MS) {
                 val ahead = readings.average()
                 readings.clear()
                 met = abs(ahead) <= CLOSE_MS / 2
@@ -374,7 +379,8 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         const val LOAD_AHEAD_MS = 15_000L
         const val MAKE_AHEAD_MS = 90_000L
         const val REMAKE_MS = 45_000 // time to make a clip again and load it
-        const val READINGS = 30 // about a second
+        const val READINGS = 8 // at least, in [READ_MS]
+        const val READ_MS = 900L
         const val CATCH_UP_MS = 1000.0
         const val CLOSE_MS = 20 // two drum hits further apart than this start to sound like two
         const val MEET_AHEAD_MS = 6000L // room for two corrections and a last look

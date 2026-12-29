@@ -66,6 +66,8 @@ dependencies {
 
     implementation("com.google.ai.edge.litert:litert:1.4.2") // runs the two models in assets
 
+    implementation("io.github.jaredmdobson:concentus:1.0.2") // decodes Opus where only beats are needed
+
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1") // Android's own database and files, for tests on a computer
 }

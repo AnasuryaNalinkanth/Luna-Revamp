@@ -11,8 +11,11 @@ import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import io.github.jaredmdobson.concentus.OpusDecoder
+import io.github.jaredmdobson.concentus.OpusException
 import java.io.Closeable
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -40,6 +43,28 @@ internal class AacClock(delay: Int, rate: Int, private val firstUs: Long) {
         val frame = frames(if (off(once) < off(us.toDouble()) - 0.01) once else us.toDouble()).roundToInt()
         return (frame * frameUs - delayUs).roundToLong()
     }
+}
+
+private const val OPUS_RATE = 12_000
+
+/**
+ * Opus [packets] as mono sound for finding beats. The first packet starts at [startMs], with silence from the encoder counted.
+ * Android's own decoder takes every packet through another process, 50 a second, which made a song take most of a minute in
+ * an emulator. This one runs right here.
+ */
+internal fun opusSound(packets: Sequence<ByteArray>, startMs: Double, lengthMs: Long): Sound {
+    val decoder = OpusDecoder(OPUS_RATE, 1)
+    val piece = ShortArray(OPUS_RATE * 120 / 1000) // the longest a packet can be
+    var samples = FloatArray((lengthMs + 1000).toInt() * (OPUS_RATE / 1000))
+    var size = 0
+    for (packet in packets) {
+        if (Thread.interrupted()) throw InterruptedException()
+        val count = try { decoder.decode(packet, 0, packet.size, piece, 0, piece.size, false) } catch (e: OpusException) { throw IOException("Broken sound", e) }
+        if (size + count > samples.size) samples = samples.copyOf((size + count) * 5 / 4)
+        for (i in 0 until count) samples[size++] = piece[i] / 32768f
+    }
+    if (size == 0) throw IOException("No sound could be decoded")
+    return Sound(samples.copyOf(size), OPUS_RATE, startMs)
 }
 
 /** Decodes stretches of one song, fetching little more than them. Slow, so never use it on the main thread. */
@@ -73,6 +98,7 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
     val lengthMs = format.getLong(MediaFormat.KEY_DURATION) / 1000
 
     fun read(fromMs: Long, lengthMs: Long): Sound {
+        if (format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_OPUS && format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) <= 2) return readOpus(fromMs, lengthMs)
         var samples = FloatArray(0)
         var size = 0
         var sum = 0f
@@ -95,6 +121,18 @@ class SoundReader(source: DataSource.Factory, uri: Uri) : Closeable {
         }
         if (size == 0) throw IOException("No sound could be decoded")
         return Sound(samples.copyOf(size), at.rate * at.channels / at.group, at.startUs / 1000.0)
+    }
+
+    private fun readOpus(fromMs: Long, lengthMs: Long): Sound {
+        pieces.failure = null
+        extractor.seekTo(fromMs * 1000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        val delayMs = (format.getByteBuffer("csd-1")?.takeIf { it.capacity() >= 8 }?.duplicate()?.order(ByteOrder.nativeOrder())?.getLong(0) ?: 6_500_000) / 1e6
+        val buffer = ByteBuffer.allocate(64 * 1024) // a packet is at most 61 KB
+        val packets = generateSequence {
+            val size = if (extractor.sampleTime > (fromMs + lengthMs) * 1000) -1 else extractor.readSampleData(buffer, 0)
+            if (size < 0) null else ByteArray(size) { buffer.get(it) }.also { extractor.advance() }
+        }
+        return try { opusSound(packets, extractor.sampleTime / 1000.0 - delayMs, lengthMs) } finally { pieces.failure?.let { throw it } }
     }
 
     /** Exactly [lengthMs] from exactly [fromMs], filled with silence where the song has none. */

@@ -92,6 +92,17 @@ class RenderTest {
     }
 
     @Test
+    fun theTempoEasesWithoutClicks() {
+        val bends = listOf(0.94f, 1.02f, 1.06f).associateWith { speed ->
+            val mix = CustomMix(12_000.0, 0.0, 500.0, speed, 4)
+            val out = paced(Stereo(tone(220.0, 30.0, 0.5), rate), mix, rate)
+            // A clean tone curves by 14 at most from one sample to the next. A click is a sharp corner.
+            (2 until out.size / 2).maxOf { abs(out[it * 2] - 2 * out[it * 2 - 2] + out[it * 2 - 4]) }
+        }
+        assertTrue("$bends", bends.values.all { it < 100 })
+    }
+
+    @Test
     fun theLastBeatEchoesAwayOnTheBeat() {
         val mix = CustomMix(0.0, 0.0, 500.0, 1f, 2).with(CustomMix.Preset.ECHO)
         val sound = render(clicks(500.0, 7.0), ShortArray(7 * rate * 2), around, rate, mix)

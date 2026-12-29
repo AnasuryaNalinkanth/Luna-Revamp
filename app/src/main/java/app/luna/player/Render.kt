@@ -200,14 +200,15 @@ internal fun paced(sound: Stereo, mix: CustomMix, rate: Int): ShortArray {
     var at = 0.0
     parts.forEachIndexed { index, (length, speed) ->
         fun frame(ms: Double) = (ms * sound.rate / 1000).roundToInt() * 2
-        val part = stretch(Stereo(sound.samples.copyOfRange(frame(from - JOIN_MS), minOf(frame(from + length + JOIN_MS), sound.samples.size)), sound.rate), speed, rate)
+        val part = stretch(Stereo(sound.samples.copyOfRange(frame(from - JOIN_MS), minOf(frame(from + length + JOIN_MS + SPARE_MS), sound.samples.size)), sound.rate), speed, rate)
+        val size = minOf(part.size / 2, ((length + 2 * JOIN_MS) / speed * rate / 1000).roundToInt())
         val start = ((at - JOIN_MS / speed) * rate / 1000).roundToInt()
         val join = 2 * JOIN_MS / speed * rate / 1000 // each part fades into the next, because a hard edge clicks
-        for (frame in 0 until part.size / 2) {
+        for (frame in 0 until size) {
             val to = start + frame
             if (to < 0 || to * 2 >= out.size) continue
             val rise = if (index == 0) 1.0 else (frame / join).coerceAtMost(1.0)
-            val fall = if (index == parts.lastIndex) 1.0 else ((part.size / 2 - frame) / join).coerceAtMost(1.0)
+            val fall = if (index == parts.lastIndex) 1.0 else ((size - frame) / join).coerceAtMost(1.0)
             for (side in 0..1) out[to * 2 + side] = (out[to * 2 + side] + part[frame * 2 + side] * rise * fall).coerceIn(-32768.0, 32767.0).toInt().toShort()
         }
         from += length
@@ -217,6 +218,7 @@ internal fun paced(sound: Stereo, mix: CustomMix, rate: Int): ShortArray {
 }
 
 internal const val JOIN_MS = 8.0
+private const val SPARE_MS = 20.0 // a stretched part ends in a little silence, which would cut its fade short
 
 /**
  * Makes the clips for two songs. Reading and stretching them is the slow part, so the sound is kept until [close] and
@@ -256,7 +258,7 @@ class MixBench(oldId: String, newId: String) : Closeable {
 
 /** Finished clips. They can be made again, so they live in the cache and only the latest stay. */
 object MixClips {
-    private const val VERSION = 2 // raise it when the same mix should sound different
+    private const val VERSION = 3 // raise it when the same mix should sound different
     private const val KEEP = 20 // up to 10 MB each
     private lateinit var folder: File
 

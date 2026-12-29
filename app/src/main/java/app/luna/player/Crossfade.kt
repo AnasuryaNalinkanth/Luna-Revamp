@@ -168,7 +168,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             val old = main.currentMediaItem?.mediaId
             if (!follow(helper, old, { main.currentPosition - starts }) { main.currentPosition >= starts + AROUND_MS - 60 }) return
             swap(main, helper)
-            // After a cut the new song starts at the end of the mix, so until then the old one is still the current one.
+            // The new song may start later than the mix, so until then the old one is still the current one.
             while (inNew() < 0) {
                 if (interrupted(old)) return
                 delay(30)
@@ -274,7 +274,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             while (helper.playbackState != Player.STATE_ENDED && !interrupted(next)) {
                 val gone = (helper.currentPosition - start).toFloat() / fade
                 if (gone >= 1) return
-                if (from == null && main.isPlaying && main.currentPosition > 0) from = gone
+                if (from == null && main.isPlaying && main.currentPosition > 0) from = gone.coerceAtLeast(0f)
                 from?.let {
                     val (oldVolume, newVolume) = handover.volumes((gone - it) / (1 - it))
                     helper.volume = oldVolume
@@ -302,7 +302,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         const val READINGS = 30 // about a second
         const val CATCH_UP_MS = 1000.0
         const val CLOSE_MS = 20 // two drum hits further apart than this start to sound like two
-        const val MEET_AHEAD_MS = 4000L
+        const val MEET_AHEAD_MS = 6000L // room for two corrections and a last look
         const val LATE_MS = 800L
     }
 }

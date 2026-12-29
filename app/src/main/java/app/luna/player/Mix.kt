@@ -10,6 +10,7 @@ internal const val STEADY = 1.5 // six songs scored 1.8 to 3.7 with a clear beat
  * What a DJ would do with these two. Close tempos play together for eight bars: the old song eases to the new tempo
  * and the bass changes over halfway, because two basslines at once turn to mud. Tempos too far apart never play
  * together: the old song echoes away and the new one starts on the next bar. Null without a clear beat, where only a fade works.
+ * shortcut: it can't hear singing or keys, so two voices or clashing keys may overlap; upgrade when songs have a key.
  */
 fun autoMix(old: Wave, new: Wave): CustomMix? {
     val (out, into) = old.beatsAt(old.endMs) to new.beatsAt(new.startMs)
@@ -48,7 +49,7 @@ private fun Wave.onPhrase(ms: Double, after: Double = 0.0): Double {
 private const val PER_BAR = 0.01
 
 /** How much louder the song is just after [ms] than just before it, from -1 to 1. Starting and ending do not count as changes. */
-internal fun Wave.lift(ms: Double, span: Double): Double {
+private fun Wave.lift(ms: Double, span: Double): Double {
     val (from, to) = maxOf(ms - span, startMs) to minOf(ms + span, endMs)
     if (ms - from < span / 4 || to - ms < span / 4) return 0.0
     return listOf(bass, middle, treble).map { level(it, ms, to) - level(it, from, ms) }.average()

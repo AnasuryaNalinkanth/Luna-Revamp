@@ -1,12 +1,19 @@
 package app.luna.player
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -15,21 +22,25 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.random.Random
 
-/** Luna's night: deep violet, one bright purple and moonlight white. */
+/** Luna's night: the darkest purple, moonlight white, and one bright purple that only the play button and the chosen tab have. */
 object Night {
     val purple = Color(0xFF6C3CE1)
-    val deepPurple = Color(0xFF3D2475)
+    val deepPurple = Color(0xFF33245A)
 
-    /** The purple, light enough to read as text and thin icons on the sky. */
-    val lilac = Color(0xFFBBA3FF)
+    /** The purple, light enough to read as text and thin icons on the sky and on [dusk]. */
+    val lilac = Color(0xFFB9A8EC)
+
+    /** Where the sky begins at the top of Home. */
+    val dusk = Color(0xFF2D1B69)
     val moon = Color(0xFFF7F2FF)
-    val quiet = Color(0xFFBFAEE6)
+    val quiet = Color(0xFFB0A6C8)
 
     /** Behind everything. The window has the same colour in colors.xml, so launching doesn't flash. */
-    val sky = Color(0xFF150A2B)
-    val card = Color(0xFF1E1039)
-    val raised = Color(0xFF2A1850)
+    val sky = Color(0xFF0B0616)
+    val card = Color(0xFF151022)
+    val raised = Color(0xFF1F1832)
     val warning = Color(0xFFFFB4A9)
 }
 
@@ -72,12 +83,12 @@ private val text = family(R.font.funnel_sans)
 @Composable
 fun LunaTheme(content: @Composable () -> Unit) = MaterialTheme(
     colorScheme = darkColorScheme(
-        primary = Night.purple, onPrimary = Color.White, primaryContainer = Night.deepPurple, onPrimaryContainer = Night.moon,
+        primary = Night.lilac, onPrimary = Night.sky, primaryContainer = Night.deepPurple, onPrimaryContainer = Night.moon,
         secondaryContainer = Night.deepPurple, onSecondaryContainer = Night.moon,
         background = Night.sky, onBackground = Night.moon, surface = Night.sky, onSurface = Night.moon,
         surfaceVariant = Night.raised, onSurfaceVariant = Night.quiet, error = Night.warning,
         surfaceContainerLow = Night.card, surfaceContainer = Night.card, surfaceContainerHigh = Night.raised, surfaceContainerHighest = Night.raised,
-        outline = Color(0xFF6A5798), outlineVariant = Color(0xFF3A2762),
+        outline = Color(0xFF5D5375), outlineVariant = Color(0xFF2C2440),
     ),
     shapes = Shapes(small = RoundedCornerShape(Corner.small), medium = RoundedCornerShape(Corner.medium), large = RoundedCornerShape(Corner.large)),
     typography = Typography().run {
@@ -96,3 +107,15 @@ fun LunaTheme(content: @Composable () -> Unit) = MaterialTheme(
     },
     content = content,
 )
+
+/** The top of Home: purple dusk with a few still stars, gone before the first covers so that every page ends in the same colour. */
+@Composable
+fun NightSky(modifier: Modifier = Modifier) {
+    val stars = remember { Random(7).run { List(26) { Triple(nextFloat(), nextFloat(), nextFloat()) } } }
+    Canvas(modifier.fillMaxWidth()) {
+        drawRect(Brush.verticalGradient(listOf(Night.dusk.copy(alpha = 0.85f).compositeOver(Night.sky), Night.sky)))
+        stars.forEach { (x, y, glow) ->
+            drawCircle(Night.moon, (0.6f + glow).dp.toPx(), Offset(x * size.width, y * size.height), alpha = (0.15f + glow * 0.5f) * (1 - y))
+        }
+    }
+}

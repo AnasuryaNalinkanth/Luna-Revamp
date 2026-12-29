@@ -229,7 +229,7 @@ fun LazyListScope.songs(songs: List<Song>, menu: (Song) -> SongMenu = { SongMenu
 fun PlayButtons(songs: List<Song>, modifier: Modifier = Modifier, playlist: Long? = null) {
     val luna = LocalLuna.current
     Row(modifier, Arrangement.spacedBy(Space.medium), Alignment.CenterVertically) {
-        FilledIconButton({ luna.player?.play(songs, playlist = playlist) }, Modifier.size(56.dp), songs.isNotEmpty()) {
+        FilledIconButton({ luna.player?.play(songs, playlist = playlist) }, Modifier.size(56.dp), songs.isNotEmpty(), colors = IconButtonDefaults.filledIconButtonColors(Night.purple, Night.moon)) {
             Icon(Icons.Rounded.PlayArrow, "Play all", Modifier.size(32.dp))
         }
         FilledTonalIconButton({ luna.player?.play(songs.shuffled(), playlist = playlist) }, Modifier.size(48.dp), songs.isNotEmpty()) {
@@ -243,7 +243,7 @@ fun Message(icon: ImageVector, title: String, text: String, modifier: Modifier =
     modifier.fillMaxWidth().padding(horizontal = Space.section, vertical = Space.section),
     Arrangement.spacedBy(Space.medium), Alignment.CenterHorizontally,
 ) {
-    Icon(icon, null, Modifier.size(44.dp), Night.purple)
+    Icon(icon, null, Modifier.size(44.dp), Night.lilac)
     Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
     Text(text, style = MaterialTheme.typography.bodyMedium, color = Night.quiet, textAlign = TextAlign.Center)
     if (action != null) Button(onAction, Modifier.padding(top = Space.small)) { Text(action) }

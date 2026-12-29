@@ -54,7 +54,7 @@ internal fun tintOf(pixels: IntArray): Tint {
     val hue = (best + 0.5) / SLICES * 2 * PI
     fun shade(light: Float, strength: Float) =
         Color(light, (strength * cos(hue)).toFloat(), (strength * sin(hue)).toFloat(), 1f, ColorSpaces.Oklab).convert(ColorSpaces.Srgb)
-    return Tint(shade(0.2f, 0.065f), shade(0.31f, 0.095f), shade(0.48f, 0.18f), shade(0.8f, 0.06f), shade(0.97f, 0.012f))
+    return Tint(shade(0.17f, 0.035f), shade(0.27f, 0.05f), shade(0.48f, 0.13f), shade(0.8f, 0.04f), shade(0.97f, 0.01f))
 }
 
 private suspend fun coverTint(context: Context, url: String): Tint? {

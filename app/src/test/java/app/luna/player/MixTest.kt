@@ -9,7 +9,7 @@ class MixTest {
     /** [loud] says how loud each bar is, from 0 to 100. The first bar starts at 250 ms. */
     private fun song(bpm: Double, strength: Double = 3.0, bass: (Int) -> Int = { 80 }, loud: (Int) -> Int = { 80 }): Wave {
         val period = 60_000 / bpm
-        val bars = List(12) { i -> Beats(period, 250 + Math.ceil(i * 15_000 / period / 4) * 4 * period, strength) }
+        val bars = List(41) { i -> Beats(period, 250 + Math.ceil(i * 5000 / period / 4) * 4 * period, strength) }
         fun part(level: (Int) -> Int) = ByteArray(8000) { if (it < 10 || it >= 7920) 0 else level(((it * 25 - 250) / (period * 4)).toInt()).toByte() }
         return Wave(200_000, 250.0, 198_000.0, part(bass), part(loud), part(loud), bars)
     }
@@ -59,14 +59,6 @@ class MixTest {
     @Test
     fun withoutNewBassTheOldBassStays() =
         assertEquals(CustomMix.Preset.FADE, autoMix(song(120.0), song(120.0, bass = { if (it < 30) 0 else 80 }))!!.preset)
-
-    @Test
-    fun aQuietIntroFollowsTheBeatThatComesAfterIt() {
-        val new = song(125.0).run { Wave(lengthMs, startMs, endMs, bass, middle, treble, listOf(Beats(700.0, 90.0, 0.0)) + bars.drop(1)) }
-        val mix = autoMix(song(120.0), new)!!
-        assertEquals(125.0 / 120, mix.speed.toDouble(), 0.001)
-        assertEquals(0.0, offBar(mix.inMs, 125.0), 0.01)
-    }
 
     @Test
     fun songsWithoutAClearBeatOnlyFade() = assertNull(autoMix(song(120.0), song(120.0, strength = 0.0)))

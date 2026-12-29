@@ -176,8 +176,8 @@ private fun Editor(page: Page.MixEditor, old: Wave, new: Wave, start: CustomMix,
                 Icon(if (tuning) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Night.lilac)
             }
             if (tuning) {
-                Nudge(page.old, old.beatsAt(mix.outMs)) { mix.copy(outMs = mix.outMs + it).run { change(this, beats(old, new)) } }
-                Nudge(page.new, new.beatsAt(mix.inMs)) { mix.copy(inMs = mix.inMs + it).run { change(this, beats(old, new)) } }
+                Nudge(page.old, mix.outBeats(old)) { mix.copy(outMs = mix.outMs + it).run { change(this, beats(old, new)) } }
+                Nudge(page.new, mix.inBeats(new)) { mix.copy(inMs = mix.inMs + it).run { change(this, beats(old, new)) } }
                 Choices("Volume", CustomMix.Volume.entries, mix.volume, { it.title }) { change(mix.copy(volume = it)) }
                 Choices("EQ", CustomMix.Eq.entries, mix.eq, { it.title }) { change(mix.copy(eq = it)) }
                 Choices("Effect", CustomMix.Filter.entries, mix.filter, { it.title }) { change(mix.copy(filter = it)) }
@@ -253,7 +253,7 @@ private fun Lane(
         width = size.width.toInt().coerceAtLeast(1)
         val left = -mix.lengthMs * 0.25
         val from = shown.toDouble()
-        val beats = wave.beatsAt(snapped())
+        val beats = wave.beatsAt(snapped() + (entryMs + mix.lengthMs) / 2 * speed)
         val first = beats.beatOf(snapped() + entryMs) // the bar lines follow a song that was moved by beats, so dragging always locks onto a line
         fun x(ms: Double) = ((ms - left) / view * size.width).toFloat()
         drawRect(Night.raised, Offset(x(0.0), 0f), Size(x(mix.lengthMs) - x(0.0), size.height))

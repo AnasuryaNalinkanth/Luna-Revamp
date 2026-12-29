@@ -119,11 +119,15 @@ internal fun match(old: Beats, new: Beats): Pair<Float, Double> {
 
 fun CustomMix.fits(old: Wave, new: Wave) = lengthMs * speed + AROUND_MS + 2000 < old.lengthMs && lengthMs + AROUND_MS + 2000 < new.lengthMs
 
+/** The beats each song has during the mix, going by the middle of the part that is heard. */
+internal fun CustomMix.outBeats(old: Wave) = old.beatsAt(outMs + lengthMs * speed / 2)
+internal fun CustomMix.inBeats(new: Wave) = new.beatsAt(inMs + (entryMs + lengthMs) / 2)
+
 /** Which beat of the bar this is, from 0 to 3. */
 internal fun Beats.beatOf(ms: Double) = ((ms - firstMs) / periodMs).roundToInt().mod(4)
 
 /** The beats of their bars that both songs come together on. */
-fun CustomMix.beats(old: Wave, new: Wave) = old.beatsAt(outMs).beatOf(outMs) to new.beatsAt(inMs).beatOf(inMs + entryMs)
+fun CustomMix.beats(old: Wave, new: Wave) = outBeats(old).beatOf(outMs) to inBeats(new).beatOf(inMs + entryMs)
 
 /**
  * The nearest place where the whole mix is inside both songs and they come together on these [beats]. Those are the first
@@ -132,8 +136,8 @@ fun CustomMix.beats(old: Wave, new: Wave) = old.beatsAt(outMs).beatOf(outMs) to 
 fun CustomMix.fitted(old: Wave, new: Wave, beats: Pair<Int, Int> = beats(old, new)): CustomMix {
     fun lastOut(mix: CustomMix) = old.lengthMs - mix.lengthMs * mix.speed
     fun lastIn(mix: CustomMix) = new.lengthMs - mix.lengthMs - AROUND_MS
-    val out = old.beatsAt(outMs.coerceIn(AROUND_MS, maxOf(AROUND_MS, lastOut(this))))
-    val into = new.beatsAt(inMs.coerceIn(-maxOf(lengthMs / 2, entryMs), maxOf(0.0, lastIn(this))))
+    val out = copy(outMs = outMs.coerceIn(AROUND_MS, maxOf(AROUND_MS, lastOut(this)))).outBeats(old)
+    val into = copy(inMs = inMs.coerceIn(-maxOf(lengthMs / 2, entryMs), maxOf(0.0, lastIn(this)))).inBeats(new)
     val (speed, beatMs) = match(out, into)
     val mix = copy(speed = speed, beatMs = beatMs)
     return mix.copy(
@@ -153,7 +157,7 @@ internal fun Beats.onBar(ms: Double, beat: Int, from: Double, to: Double): Doubl
 
 /** What the listener should know before choosing this place, or null when the songs suit each other. */
 fun CustomMix.warning(old: Wave, new: Wave): String? {
-    val (out, into) = old.beatsAt(outMs) to new.beatsAt(inMs)
+    val (out, into) = outBeats(old) to inBeats(new)
     val change = ((speed - 1) * 100).roundToInt()
     return when {
         out.strength < STEADY || into.strength < STEADY -> "Luna isn't sure of the beat here, so line the songs up by ear."

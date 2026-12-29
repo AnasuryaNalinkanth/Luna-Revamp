@@ -35,7 +35,7 @@ class NextSongTest {
     fun tempoComesBeforeKeyAndKeyBeforeEnergy() {
         fun song(bpm: Double, key: Int?, loud: Int = 80, strength: Double = 3.0): Wave {
             val level = ByteArray(200 * 40) { loud.toByte() }
-            return Wave(200_000, 0.0, 200_000.0, level, level, level, List(12) { Beats(60_000 / bpm, it * 15_000.0, strength) }, key)
+            return Wave(200_000, 0.0, 200_000.0, level, level, level, List(41) { Beats(60_000 / bpm, 0.0, strength) }, key)
         }
         val old = song(120.0, 11)
         val ranked = listOf(song(122.0, 0), song(122.0, 0, loud = 40), song(122.0, 4), song(122.0, null, loud = 40)).map { match(old, it) }

@@ -116,7 +116,7 @@ fun LazyListScope.reorderable(reorder: Reorder, onMove: (from: Int, to: Int) -> 
                     )
                 }.pointerInput(reorder, key) {
                     detectVerticalDragGestures({ reorder.dragged = key }, { reorder.drop(move) }, { reorder.drop(move) }) { _, by -> reorder.drag(by) }
-                }.padding(12.dp),
+                }.padding(Space.medium),
                 Night.quiet,
             )
         }

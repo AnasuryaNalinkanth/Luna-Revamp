@@ -56,8 +56,8 @@ fun LibraryScreen() {
     val others = saved.filter { it.kind == kind }
     LazyVerticalGrid(
         GridCells.Adaptive(150.dp), Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = LocalDock.current),
-        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(20.dp),
+        contentPadding = PaddingValues(start = Space.edge, end = Space.edge, top = Space.large, bottom = LocalDock.current),
+        horizontalArrangement = Arrangement.spacedBy(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.wide),
     ) {
         fun wide(content: @Composable () -> Unit) = item(span = { GridItemSpan(maxLineSpan) }) { content() }
         wide {
@@ -67,12 +67,12 @@ fun LibraryScreen() {
             }
         }
         wide {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
                 Pile("Liked", liked, Modifier.weight(1f)) { luna.open(Page.Liked) }
                 Pile("Downloads", downloads.values.map { it.song }, Modifier.weight(1f)) { luna.open(Page.Downloaded) }
             }
         }
-        wide { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { shelves.forEach { (name, value) -> Choice(name, kind == value) { kind = value } } } }
+        wide { Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) { shelves.forEach { (name, value) -> Choice(name, kind == value) { kind = value } } } }
         items(own, key = { it.id }) { playlist ->
             GridCard(playlist.name, count(playlist.songs.size), playlist.songs.firstOrNull()?.artwork, false, Modifier.animateItem()) { luna.open(Page.MyPlaylist(playlist.id)) }
         }
@@ -94,20 +94,22 @@ fun LibraryScreen() {
 @Composable
 private fun GridCard(title: String, about: String, artwork: String?, round: Boolean, modifier: Modifier, onClick: () -> Unit) = BoxWithConstraints(modifier) {
     val width = maxWidth
-    Column(Modifier.clip(RoundedCornerShape(20.dp, 20.dp, 4.dp, 4.dp)).clickable(onClick = onClick), horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start) {
-        Cover(artwork, width, shape = if (round) CircleShape else RoundedCornerShape(20.dp))
-        Text(title, Modifier.padding(top = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-        Text(about, Modifier.padding(bottom = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Night.quiet)
+    // off grid: rounder at the bottom would cut into the text
+    Column(Modifier.clip(RoundedCornerShape(Corner.medium, Corner.medium, 4.dp, 4.dp)).clickable(onClick = onClick), horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start) {
+        Cover(artwork, width, shape = if (round) CircleShape else RoundedCornerShape(Corner.medium))
+        Text(title, Modifier.padding(top = Space.medium), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+        Text(about, Modifier.padding(vertical = Space.tiny), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Night.quiet)
     }
 }
 
 /** A tile with its newest covers fanned out. */
 @Composable
 private fun Pile(title: String, songs: List<Song>, modifier: Modifier, onClick: () -> Unit) =
-    Column(modifier.height(152.dp).clip(RoundedCornerShape(26.dp)).background(Night.raised).clickable(onClick = onClick).padding(start = 16.dp, top = 14.dp, end = 12.dp, bottom = 14.dp)) {
+    Column(modifier.height(152.dp).clip(RoundedCornerShape(Corner.large)).background(Night.raised).clickable(onClick = onClick).padding(Space.medium)) {
         Box(Modifier.fillMaxWidth().weight(1f)) {
             songs.take(3).withIndex().reversed().forEach { (index, song) ->
-                Cover(song.artwork, 64.dp, Modifier.align(Alignment.TopEnd).offset(x = -26.dp * index).border(3.dp, Night.raised, RoundedCornerShape(17.dp)).padding(3.dp), RoundedCornerShape(14.dp))
+                // off grid: the 3 is an outline, not a gap
+                Cover(song.artwork, 64.dp, Modifier.align(Alignment.TopEnd).offset(x = -26.dp * index).border(3.dp, Night.raised, RoundedCornerShape(Corner.small + 3.dp)).padding(3.dp), RoundedCornerShape(Corner.small))
             }
         }
         Text(title, style = MaterialTheme.typography.titleLarge)
@@ -123,7 +125,7 @@ fun LikedScreen() {
     val found = remember(songs, text) { songs.filter { it.matches(text) } }
     SongsPage("Liked", count(songs.size), songs) {
         if (songs.isEmpty()) item { Message(Icons.Rounded.FavoriteBorder, "No liked songs yet", "Tap the heart on a song and it shows up here.") }
-        else item { SearchField(text, "Search your likes", { text = it }, { text = "" }, Modifier.padding(top = 4.dp, bottom = 16.dp)) { focus.clearFocus() } }
+        else item { SearchField(text, "Search your likes", { text = it }, { text = "" }, Modifier.padding(top = Space.tiny, bottom = Space.large)) { focus.clearFocus() } }
         if (songs.isNotEmpty() && found.isEmpty()) item { Message(Icons.Rounded.SearchOff, "Nothing found", "None of your liked songs match.") }
         // Plays on through all the likes, not only the ones that match.
         items(found, key = { it.id }) { song -> SongRow(song, { luna.player?.play(songs, songs.indexOf(song)) }, Modifier.animateItem()) }
@@ -217,7 +219,7 @@ private fun SongsPage(title: String, about: String, playable: List<Song>, playli
     BackBar(actions)
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(bottom = LocalDock.current)) {
         item {
-            Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(start = Space.edge, end = Space.edge, bottom = Space.large), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(title, style = MaterialTheme.typography.headlineLarge)
                     Text(about, color = Night.quiet)
@@ -232,7 +234,7 @@ private fun SongsPage(title: String, about: String, playable: List<Song>, playli
 @Composable
 fun BackBar(actions: @Composable RowScope.() -> Unit = {}) {
     val luna = LocalLuna.current
-    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Space.small, vertical = Space.tiny), verticalAlignment = Alignment.CenterVertically) {
         IconAction(Icons.AutoMirrored.Rounded.ArrowBack, "Back", luna.back, tint = Night.moon)
         Spacer(Modifier.weight(1f))
         actions()
@@ -257,11 +259,11 @@ fun DetailsScreen(item: Collection) {
             }
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = LocalDock.current)) {
                 item {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Cover(shown.artwork ?: item.artwork, 200.dp, shape = if (item.kind == Collection.Kind.ARTIST) CircleShape else RoundedCornerShape(20.dp))
-                        Text(shown.title, Modifier.padding(top = 18.dp), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-                        Text(shown.subtitle, Modifier.padding(top = 4.dp, bottom = 16.dp), color = Night.quiet, textAlign = TextAlign.Center)
-                        PlayButtons(loaded?.songs.orEmpty(), Modifier.padding(bottom = 12.dp))
+                    Column(Modifier.fillMaxWidth().padding(horizontal = Space.edge), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Cover(shown.artwork ?: item.artwork, 200.dp, shape = if (item.kind == Collection.Kind.ARTIST) CircleShape else RoundedCornerShape(Corner.large))
+                        Text(shown.title, Modifier.padding(top = Space.large), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                        Text(shown.subtitle, Modifier.padding(top = Space.tiny, bottom = Space.large), color = Night.quiet, textAlign = TextAlign.Center)
+                        PlayButtons(loaded?.songs.orEmpty(), Modifier.padding(bottom = Space.medium))
                     }
                 }
                 when (details) {

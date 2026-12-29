@@ -60,6 +60,9 @@ internal fun coverAt(url: String, pixels: Int) = url.replace(sizeInAddress, "=w$
 /** The size kept for downloaded songs, whatever size a screen asks for. */
 internal const val KEPT_COVER = 544
 
+/** The cover in every list row. */
+val ROW_COVER = 56.dp
+
 /** Saves a downloaded song's cover too. shortcut: it sits in the image cache, which drops old covers when full, store it with the song if that shows. */
 fun keepCover(context: Context, song: Song) {
     val url = song.artwork ?: return
@@ -68,7 +71,7 @@ fun keepCover(context: Context, song: Song) {
 
 /** Every cover in Luna: loaded at the size it is shown, with a moon while there is none. */
 @Composable
-fun Cover(url: String?, size: Dp, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(10.dp), height: Dp = size) {
+fun Cover(url: String?, size: Dp, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(Corner.small), height: Dp = size) {
     val pixels = with(LocalDensity.current) { maxOf(size, height).roundToPx() }
     Box(modifier.size(size, height).clip(shape).background(Night.raised), Alignment.Center) {
         Icon(Icons.Rounded.Bedtime, null, Modifier.size(size / 3), Night.deepPurple)
@@ -107,7 +110,7 @@ fun Choice(name: String, chosen: Boolean, onClick: () -> Unit) = FilterChip(
 
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) =
-    Text(text, modifier.padding(start = 20.dp, end = 20.dp, top = 32.dp, bottom = 14.dp), style = MaterialTheme.typography.titleLarge)
+    Text(text, modifier.padding(start = Space.edge, end = Space.edge, top = Space.section, bottom = Space.medium), style = MaterialTheme.typography.titleLarge)
 
 /** One song in any list. Tapping plays it, holding it or tapping the dots opens its menu, and pulling it right queues it. */
 @Composable
@@ -119,11 +122,11 @@ fun SongRow(song: Song, onClick: () -> Unit, modifier: Modifier = Modifier, menu
     val playing = current ?: (luna.player?.song?.id == song.id)
     PullToQueue(song, menu.queueIndex == null, modifier) { pull -> Row(
         pull.fillMaxWidth().combinedClickable(onLongClick = { luna.showMenu(menu) }, onClick = onClick)
-            .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = Space.edge, end = Space.small, top = Space.small, bottom = Space.small),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cover(song.artwork, 54.dp)
-        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+        Cover(song.artwork, ROW_COVER)
+        Column(Modifier.weight(1f).padding(horizontal = Space.medium), Arrangement.spacedBy(Space.tiny)) {
             Text(
                 song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge,
                 color = if (playing) Night.lilac else Night.moon,
@@ -158,14 +161,14 @@ private fun PullToQueue(song: Song, enabled: Boolean, modifier: Modifier, row: @
         if (pulled.value >= enough) luna.queue(song)
         pulled.animateTo(0f)
     }), Alignment.CenterStart) {
-        if (pulled.value > 0) Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, Modifier.padding(start = 28.dp).alpha((pulled.value / enough).coerceAtMost(1f)), Night.lilac)
+        if (pulled.value > 0) Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, Modifier.padding(start = Space.edge).alpha((pulled.value / enough).coerceAtMost(1f)), Night.lilac)
         row(Modifier.offset { IntOffset(pulled.value.roundToInt(), 0) })
     }
 }
 
 @Composable
 private fun DownloadMark(download: SongDownload?) {
-    val mark = Modifier.padding(end = 6.dp).size(14.dp)
+    val mark = Modifier.padding(end = Space.tiny).size(14.dp)
     when (download?.state) {
         null -> {}
         SongDownload.State.DONE -> Icon(Icons.Rounded.DownloadDone, "Downloaded", mark, Night.lilac)
@@ -180,7 +183,7 @@ fun ShelfRow(shelf: Shelf, width: Dp = 148.dp) {
     val luna = LocalLuna.current
     if (shelf.items.isEmpty()) return
     SectionTitle(shelf.title)
-    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyRow(contentPadding = PaddingValues(horizontal = Space.edge), horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
         items(shelf.items) { item ->
             MusicCard(item, width) {
                 when (item) {
@@ -196,20 +199,20 @@ fun ShelfRow(shelf: Shelf, width: Dp = 148.dp) {
 fun MusicCard(item: MusicItem, width: Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val luna = LocalLuna.current
     val large = width > 200.dp
-    val corner = if (large) 22.dp else 14.dp
+    val corner = if (large) Corner.large else Corner.medium
     val round = item is Collection && item.kind == Collection.Kind.ARTIST
     Column(
-        modifier.width(width).clip(RoundedCornerShape(corner, corner, 4.dp, 4.dp)) // rounder at the bottom would cut into the text
+        modifier.width(width).clip(RoundedCornerShape(corner, corner, 4.dp, 4.dp)) // off grid: rounder at the bottom would cut into the text
             .combinedClickable(onLongClick = { if (item is Song) luna.showMenu(SongMenu(item)) }, onClick = onClick),
         horizontalAlignment = if (round) Alignment.CenterHorizontally else Alignment.Start,
     ) {
         Cover(item.artwork, width, shape = if (round) CircleShape else RoundedCornerShape(corner))
         Text(
-            item.title, Modifier.padding(top = 10.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            item.title, Modifier.padding(top = Space.medium), maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = if (large) MaterialTheme.typography.titleLarge else MaterialTheme.typography.labelLarge,
         )
         Text(
-            item.subtitle, Modifier.padding(top = 2.dp, bottom = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            item.subtitle, Modifier.padding(top = Space.tiny, bottom = Space.tiny), maxLines = 1, overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodySmall, color = Night.quiet,
         )
     }
@@ -225,7 +228,7 @@ fun LazyListScope.songs(songs: List<Song>, menu: (Song) -> SongMenu = { SongMenu
 @Composable
 fun PlayButtons(songs: List<Song>, modifier: Modifier = Modifier, playlist: Long? = null) {
     val luna = LocalLuna.current
-    Row(modifier, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Row(modifier, Arrangement.spacedBy(Space.medium), Alignment.CenterVertically) {
         FilledIconButton({ luna.player?.play(songs, playlist = playlist) }, Modifier.size(56.dp), songs.isNotEmpty()) {
             Icon(Icons.Rounded.PlayArrow, "Play all", Modifier.size(32.dp))
         }
@@ -237,13 +240,13 @@ fun PlayButtons(songs: List<Song>, modifier: Modifier = Modifier, playlist: Long
 
 @Composable
 fun Message(icon: ImageVector, title: String, text: String, modifier: Modifier = Modifier, action: String? = null, onAction: () -> Unit = {}) = Column(
-    modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 48.dp),
-    Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally,
+    modifier.fillMaxWidth().padding(horizontal = Space.section, vertical = Space.section),
+    Arrangement.spacedBy(Space.medium), Alignment.CenterHorizontally,
 ) {
     Icon(icon, null, Modifier.size(44.dp), Night.purple)
     Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
     Text(text, style = MaterialTheme.typography.bodyMedium, color = Night.quiet, textAlign = TextAlign.Center)
-    if (action != null) Button(onAction, Modifier.padding(top = 6.dp)) { Text(action) }
+    if (action != null) Button(onAction, Modifier.padding(top = Space.small)) { Text(action) }
 }
 
 sealed interface Loaded<out T> {
@@ -283,7 +286,7 @@ fun LoadFailed(failure: Loaded.Failed, modifier: Modifier = Modifier) = Message(
 
 /** Purple light passing over a placeholder. Only redraws, never lays out again. */
 @Composable
-fun Modifier.shimmer(shape: Shape = RoundedCornerShape(8.dp)): Modifier {
+fun Modifier.shimmer(shape: Shape = RoundedCornerShape(Corner.small)): Modifier {
     val glow = rememberInfiniteTransition().animateFloat(0.25f, 0.6f, infiniteRepeatable(tween(1100), RepeatMode.Reverse))
     return clip(shape).drawBehind { drawRect(Night.deepPurple, alpha = glow.value) }
 }
@@ -291,9 +294,9 @@ fun Modifier.shimmer(shape: Shape = RoundedCornerShape(8.dp)): Modifier {
 @Composable
 fun SongRowsPlaceholder(count: Int = 6) = Column {
     repeat(count) {
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(52.dp).shimmer())
-            Column(Modifier.padding(start = 14.dp), Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(horizontal = Space.edge, vertical = Space.small), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(ROW_COVER).shimmer())
+            Column(Modifier.padding(start = Space.medium), Arrangement.spacedBy(Space.small)) {
                 Box(Modifier.size(170.dp, 14.dp).shimmer())
                 Box(Modifier.size(110.dp, 12.dp).shimmer())
             }
@@ -304,9 +307,9 @@ fun SongRowsPlaceholder(count: Int = 6) = Column {
 @Composable
 fun ShelvesPlaceholder() = Column {
     repeat(2) {
-        Box(Modifier.padding(start = 20.dp, top = 30.dp, bottom = 14.dp).size(150.dp, 20.dp).shimmer())
-        Row(Modifier.padding(start = 20.dp), Arrangement.spacedBy(14.dp)) {
-            repeat(2) { Box(Modifier.size(148.dp).shimmer(RoundedCornerShape(12.dp))) }
+        Box(Modifier.padding(start = Space.edge, top = Space.section, bottom = Space.medium).size(150.dp, 20.dp).shimmer())
+        Row(Modifier.padding(start = Space.edge), Arrangement.spacedBy(Space.medium)) {
+            repeat(2) { Box(Modifier.size(148.dp).shimmer(RoundedCornerShape(Corner.medium))) }
         }
     }
 }

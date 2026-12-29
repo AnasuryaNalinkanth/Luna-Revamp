@@ -89,8 +89,8 @@ fun PlayerScreen(ui: PlayerUi, onClose: () -> Unit) {
             }
             // On its side, the right half belongs to the controls.
             Row(
-                Modifier.fillMaxWidth(if (sideways) 0.5f else 1f).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Left)).statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
-                Arrangement.spacedBy(8.dp),
+                Modifier.fillMaxWidth(if (sideways) 0.5f else 1f).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Left)).statusBarsPadding().padding(horizontal = Space.edge, vertical = Space.small),
+                Arrangement.spacedBy(Space.small),
             ) {
                 IconAction(Icons.Rounded.KeyboardArrowDown, "Close player", onClose, Modifier.glass(), Color.White, 30.dp)
                 Spacer(Modifier.weight(1f))
@@ -111,19 +111,19 @@ fun PlayerScreen(ui: PlayerUi, onClose: () -> Unit) {
 @Composable
 private fun Controls(ui: PlayerUi, song: Song, tint: Tint, compact: Boolean, onQueue: () -> Unit) {
     val luna = LocalLuna.current
-    Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 24.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.widthIn(max = 560.dp)) {
+        Row(Modifier.padding(start = Space.edge, end = Space.small), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineLarge, color = tint.moon)
                 val artist = song.artistId?.let { Collection(it, song.artist, "Artist", null, Collection.Kind.ARTIST) }
-                Text(song.artist, Modifier.clickable(artist != null, "Go to artist") { artist?.let { luna.open(Page.Details(it)) } }.padding(vertical = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = tint.quiet)
+                Text(song.artist, Modifier.clickable(artist != null, "Go to artist") { artist?.let { luna.open(Page.Details(it)) } }.padding(vertical = Space.tiny), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = tint.quiet)
             }
             DownloadButton(song, tint)
             LikeButton(song, tint)
         }
-        if (ui.error != null) Text(errorText(song), Modifier.padding(top = 10.dp), color = Night.warning, style = MaterialTheme.typography.bodyMedium)
-        SeekBar(ui, tint, Modifier.padding(top = if (compact) 0.dp else 8.dp))
-        Row(Modifier.fillMaxWidth().padding(top = if (compact) 4.dp else 16.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        if (ui.error != null) Text(errorText(song), Modifier.padding(start = Space.edge, end = Space.edge, top = Space.medium), color = Night.warning, style = MaterialTheme.typography.bodyMedium)
+        SeekBar(ui, tint, Modifier.padding(top = if (compact) 0.dp else Space.small))
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.small).padding(top = if (compact) Space.tiny else Space.large), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             IconAction(Icons.Rounded.Shuffle, "Shuffle what's next", ui::shuffleUpcoming, tint = tint.quiet)
             IconAction(Icons.Rounded.SkipPrevious, "Previous", ui::previous, Modifier.size(60.dp), tint.moon, 44.dp)
             PlayPause(ui, if (compact) 64.dp else 88.dp, tint.accent, tint.moon)
@@ -151,12 +151,12 @@ private fun UpNext(ui: PlayerUi, tint: Tint, compact: Boolean, onOpen: () -> Uni
         else -> ui.queue.getOrNull(ui.index + 1)
     }
     Row(
-        Modifier.padding(start = 12.dp, end = 12.dp, top = if (compact) 12.dp else 28.dp, bottom = if (compact) 8.dp else 12.dp).widthIn(max = 560.dp).fillMaxWidth().height(if (compact) 60.dp else 68.dp).clip(CircleShape)
-            .background(tint.raised).clickable(onClickLabel = "Open queue", onClick = onOpen).padding(start = 8.dp, end = 22.dp),
+        Modifier.padding(start = Space.edge, end = Space.edge, top = if (compact) Space.medium else Space.section, bottom = if (compact) Space.small else Space.medium).widthIn(max = 560.dp).fillMaxWidth().height(if (compact) 60.dp else 68.dp).clip(CircleShape)
+            .background(tint.raised).clickable(onClickLabel = "Open queue", onClick = onOpen).padding(start = Space.small, end = Space.wide),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (next != null) Cover(next.artwork, if (compact) 44.dp else 52.dp, shape = CircleShape)
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+        Column(Modifier.weight(1f).padding(horizontal = Space.medium)) {
             Text(if (next == null) "Queue" else "Up next", style = MaterialTheme.typography.bodySmall, color = tint.quiet)
             Text(next?.title ?: "This is the last song", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = tint.moon)
         }
@@ -246,14 +246,14 @@ private fun SleepButton() {
     var open by remember { mutableStateOf(false) }
     val context = LocalContext.current
     Row(
-        Modifier.glass().clickable(role = Role.Button) { open = true }.defaultMinSize(48.dp, 48.dp).padding(horizontal = 12.dp),
+        Modifier.glass().clickable(role = Role.Button) { open = true }.defaultMinSize(48.dp, 48.dp).padding(horizontal = Space.medium),
         Arrangement.Center, Alignment.CenterVertically,
     ) {
         Icon(Icons.Rounded.Bedtime, "Sleep timer", tint = Color.White)
-        end?.let { Text("Until " + DateFormat.getTimeFormat(context).format(it), Modifier.padding(start = 8.dp), Color.White, style = MaterialTheme.typography.labelLarge) }
+        end?.let { Text("Until " + DateFormat.getTimeFormat(context).format(it), Modifier.padding(start = Space.small), Color.White, style = MaterialTheme.typography.labelLarge) }
     }
     if (open) ModalBottomSheet({ open = false }, containerColor = Night.card) {
-        Text("Stop the music in", Modifier.padding(start = 24.dp, bottom = 8.dp), style = MaterialTheme.typography.titleLarge)
+        Text("Stop the music in", Modifier.padding(start = Space.edge, bottom = Space.small), style = MaterialTheme.typography.titleLarge)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
             listOf(15, 30, 45, 60, 90).forEach { minutes ->
                 ActionRow(Icons.Rounded.Bedtime, "$minutes minutes") { SleepTimer.endsAt.value = System.currentTimeMillis() + minutes * 60_000L; open = false }
@@ -287,17 +287,17 @@ private fun SeekBar(ui: PlayerUi, tint: Tint, modifier: Modifier) {
         val slider = remember { SliderState() }
         slider.value = dragged ?: if (duration == null) 0f else (position.toFloat() / duration).coerceIn(0f, 1f)
         Slider(
-            slider,
+            slider, modifier = Modifier.padding(horizontal = Space.medium), // the line starts half a thumb further in, level with the times
             onValueChange = { dragged = it },
             enabled = duration != null,
             onValueChangeFinished = {
                 dragged?.let { ui.player.seekTo((it * (duration ?: 0)).toLong()) }
                 dragged = null
             },
-            thumb = { Box(Modifier.size(18.dp).background(tint.moon, CircleShape)) },
+            thumb = { Box(Modifier.size(16.dp).background(tint.moon, CircleShape)) },
             track = { SliderDefaults.Track(it, Modifier.height(6.dp), colors = colors, thumbTrackGapSize = 0.dp, drawStopIndicator = {}) },
         )
-        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.edge), Arrangement.SpaceBetween) {
             Text(DateUtils.formatElapsedTime(at / 1000), style = MaterialTheme.typography.bodySmall, color = tint.quiet)
             Text(duration?.let { DateUtils.formatElapsedTime(it / 1000) } ?: "", style = MaterialTheme.typography.bodySmall, color = tint.quiet)
         }
@@ -308,7 +308,7 @@ private fun SeekBar(ui: PlayerUi, tint: Tint, modifier: Modifier) {
 private fun Queue(ui: PlayerUi) {
     val list = rememberLazyListState(ui.index)
     val reorder = rememberReorder(ui.queue, list)
-    Text("Queue", Modifier.padding(start = 20.dp, bottom = 12.dp), style = MaterialTheme.typography.titleLarge)
+    Text("Queue", Modifier.padding(start = Space.edge, bottom = Space.medium), style = MaterialTheme.typography.titleLarge)
     LazyColumn(state = list, contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
         reorderable(reorder, ui.player::moveMediaItem) { index, song ->
             SongRow(song, { ui.playAt(index) }, Modifier.weight(1f), SongMenu(song, queueIndex = index), index == ui.index)

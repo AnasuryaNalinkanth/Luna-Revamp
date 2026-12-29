@@ -187,7 +187,7 @@ fun UpdateOffer() {
         )
         is Updates.State.Downloading -> AlertDialog(
             onDismissRequest = {}, confirmButton = {}, title = { Text("Downloading the update") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { LinearProgressIndicator({ now.progress }) } },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(Space.small)) { LinearProgressIndicator({ now.progress }) } },
         )
         is Updates.State.Failed -> AlertDialog(
             onDismissRequest = Updates::dismiss, confirmButton = { DialogButton("OK", onClick = Updates::dismiss) },

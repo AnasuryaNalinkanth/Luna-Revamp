@@ -33,6 +33,31 @@ object Night {
     val warning = Color(0xFFFFB4A9)
 }
 
+/** Every gap and padding in Luna. SPACING.md says which one goes where, and SpacingTest checks that screens use them. */
+object Space {
+    /** Between lines of text that belong together. */
+    val tiny = 4.dp
+    /** Between small things of the same kind. Also above and below a row in a list. */
+    val small = 8.dp
+    /** Between a picture and its text, between cards, and inside a card. */
+    val medium = 12.dp
+    /** Between different parts of one block. */
+    val large = 16.dp
+    /** From the side of the screen to anything on it. */
+    val edge = 20.dp
+    /** Between blocks. */
+    val wide = 24.dp
+    /** Above the title of a new section. */
+    val section = 32.dp
+}
+
+/** How round things are, by size. Something inside a card is rounder by the card's padding less: 20 - 12 = 8. */
+object Corner {
+    val small = 8.dp
+    val medium = 12.dp
+    val large = 20.dp
+}
+
 // Each file holds every weight, so the weight has to be asked for by name.
 @OptIn(ExperimentalTextApi::class)
 private fun family(file: Int) = FontFamily(
@@ -54,7 +79,7 @@ fun LunaTheme(content: @Composable () -> Unit) = MaterialTheme(
         surfaceContainerLow = Night.card, surfaceContainer = Night.card, surfaceContainerHigh = Night.raised, surfaceContainerHighest = Night.raised,
         outline = Color(0xFF6A5798), outlineVariant = Color(0xFF3A2762),
     ),
-    shapes = Shapes(small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(14.dp), large = RoundedCornerShape(22.dp)),
+    shapes = Shapes(small = RoundedCornerShape(Corner.small), medium = RoundedCornerShape(Corner.medium), large = RoundedCornerShape(Corner.large)),
     typography = Typography().run {
         copy(
             headlineLarge = TextStyle(fontFamily = display, fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.7).sp),

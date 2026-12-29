@@ -28,8 +28,8 @@ fun SettingsScreen() = Column(Modifier.fillMaxSize()) {
     val now by Settings.now.collectAsStateWithLifecycle()
     var checked by remember { mutableStateOf("Luna ${Updates.version(context)}") }
     BackBar()
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        Text("Account and settings", Modifier.padding(start = 20.dp), style = MaterialTheme.typography.headlineLarge)
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = Space.wide)) {
+        Text("Account and settings", Modifier.padding(start = Space.edge), style = MaterialTheme.typography.headlineLarge)
         AccountSettings()
         SectionTitle("Sound")
         Quality("Streaming quality", now.streaming) { Settings.change(now.copy(streaming = it)) }
@@ -65,9 +65,9 @@ private fun AccountSettings() {
     val account by Account.state.collectAsStateWithLifecycle()
     val profile by Account.profile.collectAsStateWithLifecycle()
     var leaving by remember { mutableStateOf(false) }
-    Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 8.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+    Row(Modifier.padding(start = Space.edge, end = Space.edge, top = Space.edge, bottom = Space.small), Arrangement.spacedBy(Space.large), Alignment.CenterVertically) {
         Avatar(64.dp)
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
             Text(if (account == Account.State.SignedOut) "Not signed in" else profile?.name ?: "Signed in", style = MaterialTheme.typography.titleLarge)
             Text("YouTube Music", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
         }
@@ -92,9 +92,9 @@ private fun Transitions(now: Settings.Values) {
     Choice("Between songs", listOf(Transition.OFF to "Off", Transition.CROSSFADE to "Crossfade", Transition.MIX to "Auto Mix"), now.transition) { Settings.change(now.copy(transition = it)) }
     if (now.transition == Transition.MIX) Text(
         "Mixes like a DJ: matches the tempo, lines up the bars and swaps the bass, or echoes out when two tempos are too far apart. Songs without a clear beat get a crossfade, and albums play as they are. Uses some extra data to listen ahead.",
-        Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall, color = Night.quiet,
+        Modifier.padding(horizontal = Space.edge), style = MaterialTheme.typography.bodySmall, color = Night.quiet,
     )
-    if (now.transition != Transition.OFF) Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp)) {
+    if (now.transition != Transition.OFF) Column(Modifier.padding(start = Space.edge, end = Space.edge, top = Space.small)) {
         Text("${if (now.transition == Transition.MIX) "Crossfade other songs" else "Blend"} for ${now.crossfadeSeconds} seconds", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
         Slider(
             now.crossfadeSeconds.toFloat(), { Settings.change(now.copy(crossfadeSeconds = it.roundToInt())) },
@@ -109,8 +109,8 @@ private fun Quality(title: String, chosen: AudioQuality, onChoose: (AudioQuality
 
 @Composable
 private fun <T> Choice(title: String, names: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Unit) {
-    Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-        Text(title, Modifier.padding(bottom = 10.dp), style = MaterialTheme.typography.bodyLarge)
+    Column(Modifier.padding(horizontal = Space.edge, vertical = Space.medium)) {
+        Text(title, Modifier.padding(bottom = Space.medium), style = MaterialTheme.typography.bodyLarge)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             names.forEachIndexed { index, (value, name) ->
                 SegmentedButton(value == chosen, { onChoose(value) }, SegmentedButtonDefaults.itemShape(index, names.size)) { Text(name, maxLines = 1) }
@@ -121,8 +121,8 @@ private fun <T> Choice(title: String, names: List<Pair<T, String>>, chosen: T, o
 
 @Composable
 private fun SettingRow(title: String, text: String, onClick: () -> Unit, end: @Composable () -> Unit = {}) =
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 16.dp)) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = Space.edge, vertical = Space.medium), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = Space.large), Arrangement.spacedBy(Space.tiny)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
             Text(text, style = MaterialTheme.typography.bodySmall, color = Night.quiet)
         }

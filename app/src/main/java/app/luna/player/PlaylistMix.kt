@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import kotlinx.serialization.Serializable
 import kotlin.math.roundToInt
 
@@ -70,10 +69,10 @@ data class Handover(val style: Style = Style.AUTO, val seconds: Int = 6, val cus
 @Composable
 fun HandoverRow(handover: Handover, modifier: Modifier = Modifier, onClick: () -> Unit) =
     Row(
-        modifier.fillMaxWidth().clickable(onClickLabel = "Change transition", role = Role.Button, onClick = onClick).padding(start = 36.dp, end = 20.dp).padding(vertical = 14.dp),
-        Arrangement.spacedBy(28.dp), Alignment.CenterVertically,
+        modifier.fillMaxWidth().clickable(onClickLabel = "Change transition", role = Role.Button, onClick = onClick).padding(horizontal = Space.edge, vertical = Space.medium),
+        Arrangement.spacedBy(Space.medium), Alignment.CenterVertically,
     ) {
-        Icon(Icons.Rounded.Tune, null, Modifier.size(18.dp), Night.lilac)
+        Icon(Icons.Rounded.Tune, null, Modifier.width(ROW_COVER), Night.lilac) // under the covers, so the text starts where the titles do
         Text(
             handover.style.title + if (handover.style.timed) ", ${handover.seconds} seconds" else if (handover.style == Handover.Style.CUSTOM) ", ${handover.custom?.bars} bars" else "",
             style = MaterialTheme.typography.bodySmall, color = Night.lilac,
@@ -84,15 +83,15 @@ fun HandoverRow(handover: Handover, modifier: Modifier = Modifier, onClick: () -
 @Composable
 fun HandoverSheet(old: Song, new: Song, handover: Handover, onChange: (Handover) -> Unit, onListen: () -> Unit, onEdit: () -> Unit, onClose: () -> Unit) =
     ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = Night.card) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            Text("${old.title} into ${new.title}", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium, maxLines = 2)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = Space.wide)) {
+            Text("${old.title} into ${new.title}", Modifier.padding(horizontal = Space.edge, vertical = Space.small), style = MaterialTheme.typography.titleMedium, maxLines = 2)
             val rare = listOf(Handover.Style.OVERLAP, Handover.Style.CUT_IN, Handover.Style.FADE_IN)
             var all by remember { mutableStateOf(handover.style in rare) }
             Handover.Style.entries.filter { all || it !in rare }.forEach { style ->
                 val chosen = style == handover.style
                 val unmade = style == Handover.Style.CUSTOM && handover.custom == null
                 Row(
-                    Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton) { if (unmade) onEdit() else onChange(handover.copy(style = style)) }.padding(horizontal = 20.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton) { if (unmade) onEdit() else onChange(handover.copy(style = style)) }.padding(start = Space.edge, end = if (style == Handover.Style.CUSTOM && !chosen) Space.small else Space.edge).padding(vertical = Space.small),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -104,7 +103,7 @@ fun HandoverSheet(old: Song, new: Song, handover: Handover, onChange: (Handover)
                 }
             }
             if (!all) ActionRow(Icons.Rounded.ExpandMore, "More kinds of fade") { all = true }
-            if (handover.style.timed) Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+            if (handover.style.timed) Column(Modifier.padding(horizontal = Space.edge, vertical = Space.small)) {
                 Text("${handover.seconds} seconds", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
                 Slider(
                     handover.seconds.toFloat(), { onChange(handover.copy(seconds = it.roundToInt())) },

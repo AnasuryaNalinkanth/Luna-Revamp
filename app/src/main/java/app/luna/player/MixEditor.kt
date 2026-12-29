@@ -82,7 +82,7 @@ fun MixEditorScreen(page: Page.MixEditor) {
         heard is Loaded.Loading -> Column {
             BackBar()
             Message(Icons.Rounded.GraphicEq, "Listening to both songs", "Luna is finding the beats and bars. This happens once for each song.")
-            LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 40.dp), Night.lilac, Night.deepPurple)
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Space.edge), Night.lilac, Night.deepPurple)
         }
         songs == null -> Column { BackBar(); Message(Icons.Rounded.GraphicEq, "Too long to mix here", "Songs over 12 minutes can't be mixed by hand yet.") }
         start == null -> Column { BackBar(); Message(Icons.Rounded.GraphicEq, "Too short to mix here", "One of these songs is too short for even two bars.") }
@@ -155,21 +155,21 @@ private fun Editor(page: Page.MixEditor, old: Wave, new: Wave, start: CustomMix,
     BackHandler(changed) { leaving = true }
     var tuning by rememberSaveable { mutableStateOf(start.preset == null) }
     Column {
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Space.small, vertical = Space.tiny), verticalAlignment = Alignment.CenterVertically) {
             IconAction(Icons.Rounded.Close, "Close", { if (changed) leaving = true else luna.back() }, tint = Night.moon)
-            Text("Custom mix", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
+            Text("Custom mix", Modifier.weight(1f).padding(start = Space.tiny), style = MaterialTheme.typography.titleLarge)
             if (auto != null) DialogButton("Reset", auto != mix) { draft = lunaJson.encodeToString(auto) }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = Space.wide)) {
             val playhead = rememberPlayhead(preview, playing, ready?.leadMs ?: AROUND_MS)
             Lane("Ends with", page.old, old, mix, mix.outMs, mix.speed, 1f, mix.volume.old, mix.eq.oldBass, mix.eq.oldTreble, playhead, 0.0, { mix.copy(outMs = it).fitted(old, new, mix.beats(old, new)).outMs }) { change(mix.copy(outMs = it)) }
             Lane("Starts with", page.new, new, mix, mix.inMs, 1f, 0f, mix.volume.new, mix.eq.newBass, mix.eq.newTreble, playhead, mix.entryMs, { mix.copy(inMs = it).fitted(old, new, mix.beats(old, new)).inMs }) { change(mix.copy(inMs = it)) }
-            Text(mix.warning(old, new) ?: "Drag either song. It locks onto the bars.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), Night.quiet, style = MaterialTheme.typography.bodySmall)
+            Text(mix.warning(old, new) ?: "Drag either song. It locks onto the bars.", Modifier.padding(horizontal = Space.edge).padding(top = Space.small), Night.quiet, style = MaterialTheme.typography.bodySmall)
             Choices("Style", CustomMix.Preset.entries, mix.preset, { it.title }) { change(mix.with(it)) }
-            Text(mix.preset?.about ?: "Your own settings.", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), Night.quiet, style = MaterialTheme.typography.bodySmall)
+            Text(mix.preset?.about ?: "Your own settings.", Modifier.padding(horizontal = Space.edge).padding(top = Space.small), Night.quiet, style = MaterialTheme.typography.bodySmall)
             Choices("Length: ${(mix.lengthMs / 1000).roundToInt()} seconds", CustomMix.LENGTHS.filter { mix.copy(bars = it).fits(old, new) }, mix.bars, { "$it bars" }) { change(mix.copy(bars = it)) }
             Row(
-                Modifier.fillMaxWidth().padding(top = 12.dp).clickable(onClickLabel = if (tuning) "Hide" else "Show", role = Role.Button) { tuning = !tuning }.padding(horizontal = 20.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth().padding(top = Space.small).clickable(onClickLabel = if (tuning) "Hide" else "Show", role = Role.Button) { tuning = !tuning }.padding(horizontal = Space.edge, vertical = Space.large),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Fine-tune", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -184,17 +184,16 @@ private fun Editor(page: Page.MixEditor, old: Wave, new: Wave, start: CustomMix,
             }
         }
         // Outside the scrolling part, so a change can be heard and kept from anywhere.
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Row(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = Space.edge, vertical = Space.small), Arrangement.spacedBy(Space.small), Alignment.CenterVertically) {
             val failure = problem
-            FilledTonalButton({ if (playing) preview.pause() else preview.play() }, Modifier.weight(1f).height(52.dp), ready != null) {
+            FilledTonalButton({ if (failure != null) attempt++ else if (playing) preview.pause() else preview.play() }, Modifier.weight(1f).height(52.dp), failure != null || ready != null) {
                 if (making) CircularProgressIndicator(Modifier.size(20.dp), Night.lilac, 2.dp)
-                else Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
-                Text(if (making) "Mixing" else if (playing) "Pause" else "Hear it", Modifier.padding(start = 8.dp))
+                else Icon(if (failure != null) Icons.Rounded.Refresh else if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null)
+                Text(if (making) "Mixing" else if (failure != null) "Retry" else if (playing) "Pause" else "Hear it", Modifier.padding(start = Space.small), maxLines = 1)
             }
             Button({ onSave(mix) }, Modifier.weight(1f).height(52.dp), changed || !inUse) { Text(if (changed || !inUse) "Save" else "Saved") }
-            if (failure != null) IconAction(Icons.Rounded.Refresh, "Try again", { attempt++ }, tint = Night.lilac)
         }
-        problem?.let { Text(it, Modifier.padding(horizontal = 20.dp), Night.warning, style = MaterialTheme.typography.bodySmall) }
+        problem?.let { Text(it, Modifier.padding(horizontal = Space.edge).padding(bottom = Space.small), Night.warning, style = MaterialTheme.typography.bodySmall) }
     }
     if (leaving) AlertDialog(
         onDismissRequest = { leaving = false },
@@ -232,7 +231,7 @@ private fun Lane(
     val place by rememberUpdatedState(::snapped)
     // Slides from bar to bar instead of jumping.
     val shown by animateFloatAsState(snapped().toFloat(), spring(stiffness = Spring.StiffnessMedium), label = "place")
-    Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+    Row(Modifier.padding(horizontal = Space.edge).padding(top = Space.large, bottom = Space.small), Arrangement.spacedBy(Space.small), Alignment.CenterVertically) {
         Text(part, style = MaterialTheme.typography.bodySmall, color = Night.quiet)
         Text(song.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
         Text(clock(snapped()), style = MaterialTheme.typography.bodySmall, color = Night.quiet)
@@ -243,7 +242,7 @@ private fun Lane(
         if (place() != was) touch.performHapticFeedback(HapticFeedbackType.SegmentTick)
     }
     Canvas(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(104.dp).clip(RoundedCornerShape(12.dp)).background(Night.card)
+        Modifier.fillMaxWidth().padding(horizontal = Space.edge).height(104.dp).clip(RoundedCornerShape(Corner.large)).background(Night.card)
             .semantics { contentDescription = "${song.title}, mixing from ${clock(at)}" }
             .draggable(drag, Orientation.Horizontal, onDragStopped = {
                 val to = place()
@@ -308,7 +307,7 @@ private fun DrawScope.bars(
 /** Moves a song by single beats, for when Luna guessed the bars wrong. */
 @Composable
 private fun Nudge(song: Song, beats: Beats, onMove: (Double) -> Unit) =
-    Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(start = Space.edge, end = Space.small), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
             Text("${beats.bpm.roundToInt()} BPM, move by one beat", style = MaterialTheme.typography.bodySmall, color = Night.quiet)
@@ -319,8 +318,8 @@ private fun Nudge(song: Song, beats: Beats, onMove: (Double) -> Unit) =
 
 @Composable
 private fun <T> Choices(title: String, all: List<T>, chosen: T?, name: (T) -> String, onChoose: (T) -> Unit) {
-    Text(title, Modifier.padding(start = 20.dp, top = 12.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge, color = Night.quiet)
-    FlowRow(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+    Text(title, Modifier.padding(horizontal = Space.edge).padding(top = Space.wide, bottom = Space.small), style = MaterialTheme.typography.labelLarge, color = Night.quiet)
+    FlowRow(Modifier.padding(horizontal = Space.edge), Arrangement.spacedBy(Space.small), Arrangement.spacedBy(Space.small)) {
         all.forEach { one ->
             Choice(name(one), one == chosen) { onChoose(one) }
         }

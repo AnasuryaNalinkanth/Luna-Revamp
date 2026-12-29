@@ -1,6 +1,7 @@
 package app.luna.player
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
@@ -56,14 +57,19 @@ internal fun tintOf(pixels: IntArray): Tint {
 }
 
 private suspend fun coverTint(context: Context, url: String): Tint? {
+    val bitmap = coverBitmap(context, url, 60, 32) ?: return null
+    return withContext(Dispatchers.Default) {
+        tintOf(IntArray(bitmap.width * bitmap.height).also { bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) })
+    }
+}
+
+/** A cover's pixels to read colours from, about [size] wide. */
+internal suspend fun coverBitmap(context: Context, url: String, download: Int, size: Int): Bitmap? {
     // The small one loads fast. Offline there is only the size kept with downloads.
-    for (pixels in listOf(60, KEPT_COVER)) {
-        val request = ImageRequest.Builder(context).data(coverAt(url, pixels)).size(32).allowHardware(false).build()
+    for (pixels in listOf(download, KEPT_COVER)) {
+        val request = ImageRequest.Builder(context).data(coverAt(url, pixels)).size(size).allowHardware(false).build()
         val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image ?: continue
-        return withContext(Dispatchers.Default) {
-            val bitmap = image.toBitmap()
-            tintOf(IntArray(bitmap.width * bitmap.height).also { bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height) })
-        }
+        return withContext(Dispatchers.Default) { image.toBitmap() }
     }
     return null
 }

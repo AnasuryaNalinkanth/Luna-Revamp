@@ -178,7 +178,7 @@ private const val CLOSE_AFTER = 300f
 private fun PlayerCover(ui: PlayerUi, modifier: Modifier) = BoxWithConstraints(modifier.fillMaxWidth(), Alignment.TopCenter) {
     val width = maxWidth
     val height = minOf(maxHeight, width * 1.12f) // taller would cut too much off a square cover's sides
-    BurningCover(
+    MixingCover(
         ui, Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
             drawContent()
             drawRect(Brush.verticalGradient(0.68f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)

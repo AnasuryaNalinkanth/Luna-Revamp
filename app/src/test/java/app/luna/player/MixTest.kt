@@ -83,4 +83,16 @@ class MixTest {
         // Nowhere to go, so the old song stops first.
         assertEquals(CustomMix.Preset.ECHO, autoMix(song(120.0, sung = { true }), song(120.0, sung = { true }))!!.preset)
     }
+
+    @Test
+    fun aLateChoiceStartsAMixThatCanStillBeReached() {
+        // Both end at 198 s, and eight bars at 120 BPM take 16.
+        val (old, new) = song(120.0) to song(120.0)
+        assertEquals(CustomMix.Preset.BLEND, autoMix(old, new, 175_000.0)!!.preset)
+        assertTrue(autoMix(old, new, 175_000.0)!!.outMs >= 175_000)
+        val cut = autoMix(old, new, 186_000.0)!!
+        assertEquals(CustomMix.Preset.ECHO, cut.preset)
+        assertTrue(cut.outMs >= 186_000)
+        assertNull(autoMix(old, new, 196_000.0))
+    }
 }

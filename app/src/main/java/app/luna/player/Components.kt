@@ -43,7 +43,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.util.LruCache
 import coil3.compose.AsyncImage
+import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import kotlinx.coroutines.CancellationException
@@ -51,6 +53,9 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private val sizeInAddress = Regex("=(w\\d+-h\\d+|s\\d+)")
+
+/** Where Coil has each cover that was shown last, in any size. A larger one starts from it instead of from nothing. */
+private val shown = LruCache<String, MemoryCache.Key>(100)
 
 /** YouTube Music serves covers at the size asked for in the address. */
 internal fun coverAt(url: String, pixels: Int) = url.replace(sizeInAddress, "=w$pixels-h$pixels")
@@ -68,9 +73,10 @@ fun Cover(url: String?, size: Dp, modifier: Modifier = Modifier, shape: Shape = 
         Icon(Icons.Rounded.Bedtime, null, Modifier.size(size / 3), Night.deepPurple)
         if (url != null) {
             var unreachable by remember(url) { mutableStateOf(false) }
+            val before = remember(url) { shown[coverAt(url, 0)] }
             AsyncImage(
-                ImageRequest.Builder(LocalContext.current).data(coverAt(url, if (unreachable) KEPT_COVER else pixels)).crossfade(200).build(),
-                null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { unreachable = true },
+                ImageRequest.Builder(LocalContext.current).data(coverAt(url, if (unreachable) KEPT_COVER else pixels)).placeholderMemoryCacheKey(before).crossfade(200).build(),
+                null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onSuccess = { done -> done.result.memoryCacheKey?.let { shown.put(coverAt(url, 0), it) } }, onError = { unreachable = true },
             )
         }
     }

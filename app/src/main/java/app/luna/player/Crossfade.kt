@@ -140,14 +140,19 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
     /** What Auto Mix chose for these songs. Null until both have been listened to, or when only a fade suits them. */
     private suspend fun auto(old: String, new: String, length: Long): CustomMix? {
         val key = Waves.key(old) to Waves.key(new)
-        auto?.takeIf { it.first == key }?.second?.let { return if (it.isCompleted) it.await() else null }
+        auto?.takeIf { it.first == key }?.second?.let { choice ->
+            val mix = if (choice.isCompleted) choice.await() else return null
+            // After a jump past its start, a later one may still fit.
+            if (mix == null || !mix.isMissed()) return mix
+        }
         if (main.currentPosition < 10_000 && length > 90_000) return null // it may still be skipped, and listening costs data
         if (!nextSong.isSettled()) return null
         auto?.second?.cancel()
         auto = key to scope.async {
             try {
                 val (from, to) = Waves.of(old) to Waves.of(new)
-                withContext(Dispatchers.Default) { autoMix(from, to) }.also { Log.d("LunaMix", "Auto Mix chose $it") }
+                val earliest = main.currentPosition + CHOOSE_AHEAD_MS
+                withContext(Dispatchers.Default) { autoMix(from, to, earliest) }.also { Log.d("LunaMix", "Auto Mix chose $it") }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -157,6 +162,9 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         }
         return null
     }
+
+    /** The song has played past the last moment its clip could take over. */
+    private fun CustomMix.isMissed() = main.currentPosition > startsMs + AROUND_MS - 500
 
     /** Puts a mix saved while songs were heard too early on the beat. It plays as it was saved until that is done. */
     private fun align(old: MediaItem, new: MediaItem, mix: CustomMix, length: Long) {
@@ -201,7 +209,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
                 }
             }.also { clip = key to it }
         }
-        if (main.currentPosition > starts + AROUND_MS - 500) return null
+        if (mix.isMissed()) return null
         if (!making.isCompleted) return 250
         val file = making.await()?.takeIf { it.isFile } ?: return null
         if (left > LOAD_AHEAD_MS) return (left - LOAD_AHEAD_MS).coerceAtMost(500)
@@ -378,6 +386,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
     private companion object {
         const val LOAD_AHEAD_MS = 15_000L
         const val MAKE_AHEAD_MS = 90_000L
+        const val CHOOSE_AHEAD_MS = 12_000.0 // time to make the clip of a mix, plus what it holds of the old song alone
         const val REMAKE_MS = 45_000 // time to make a clip again and load it
         const val READINGS = 8 // at least, in [READ_MS]
         const val READ_MS = 900L

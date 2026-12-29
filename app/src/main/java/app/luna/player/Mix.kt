@@ -11,26 +11,27 @@ internal const val STEADY = 0.8 // of 120 songs, the three with a weaker beat we
  * and the bass changes over halfway, because two basslines at once turn to mud. Tempos too far apart never play
  * together: the old song echoes away and the new one starts on the next bar. Null without a clear beat, where only a fade works.
  * Where both songs would be sung at once it looks for other bars, and if there are none, it cuts as well.
+ * The mix starts at [earliestMs] of the old song or later. When that leaves too little for eight bars, a cut may still fit.
  */
-fun autoMix(old: Wave, new: Wave): CustomMix? {
+fun autoMix(old: Wave, new: Wave, earliestMs: Double = 0.0): CustomMix? {
     val (out, into) = old.beatsAt(old.endMs) to new.beatsAt(new.startMs)
     if (out.strength < STEADY || into.strength < STEADY) return null
-    if (abs(stretchFor(out, into) - 1) <= MOST_STRETCH) (CustomMix.first(old, new) ?: return null).onPhrases(old, new)?.let { return it }
+    if (abs(stretchFor(out, into) - 1) <= MOST_STRETCH) (CustomMix.first(old, new) ?: return null).onPhrases(old, new, earliestMs)?.let { return it }
     val cut = CustomMix(0.0, 0.0, out.periodMs, 1f, 2).with(CustomMix.Preset.ECHO)
     val outMs = out.onBar(old.endMs - cut.lengthMs - 2 * out.periodMs, 0, AROUND_MS, old.endMs - cut.lengthMs)
     val starts = into.onBar(new.startMs, 0, new.startMs, new.lengthMs.toDouble())
-    return cut.copy(outMs = old.phrases(outMs, cut.lengthMs / 2).maxBy { it.second }.first, inMs = starts - cut.lengthMs / 2).fitted(old, new).takeIf { outMs + cut.lengthMs <= old.lengthMs }
+    return cut.copy(outMs = (old.phrases(outMs, cut.lengthMs / 2).filter { it.first >= earliestMs }.maxByOrNull { it.second } ?: return null).first, inMs = starts - cut.lengthMs / 2).fitted(old, new).takeIf { outMs + cut.lengthMs <= old.lengthMs }
 }
 
 /**
  * Music changes every eight bars or so, and a mix sounds meant when it changes with it. This starts the mix where the
  * old song changes, up to seven bars early, and has the new song get louder where the bass changes over. Null when two
- * voices would clash wherever it starts.
+ * voices would clash wherever it starts, or when it is too late for one.
  */
-private fun CustomMix.onPhrases(old: Wave, new: Wave): CustomMix? {
+private fun CustomMix.onPhrases(old: Wave, new: Wave, earliestMs: Double): CustomMix? {
     val half = lengthMs / 2
     val bar = new.beatsAt(inMs).periodMs * 4
-    val outs = old.phrases(outMs)
+    val outs = old.phrases(outMs).filter { it.first >= earliestMs }
     val ins = (-bars / 2..bars / 2).map { inMs + it * bar to new.lift(inMs + it * bar + half, bar * 4) - abs(it) * PER_BAR }
     val mix = outs.flatMap { out -> ins.map { copy(outMs = out.first, inMs = it.first).fitted(old, new) to out.second + it.second } }
         .filterNot { (mix, _) -> mix.voicesClash(old, new) }.maxByOrNull { it.second }?.first ?: return null

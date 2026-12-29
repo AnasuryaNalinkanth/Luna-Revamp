@@ -220,6 +220,8 @@ private fun List<Moment>.volume(ms: Double, helper: Boolean): Float {
     return if (a == b) of(next) else of(next - 1) + (of(next) - of(next - 1)) * ((at - a) / (b - a)).toFloat()
 }
 
+private const val MISSED_MS = 100 // a busy phone notes nothing for a while. A player that went on all that time was not silent
+
 /** Where each player kept going without a jump or a standstill. A player that waits for sound says it plays, but stays in place. */
 internal fun pieces(change: Change): List<Piece> = listOf(false, true).flatMap { helper ->
     val all = change.moments
@@ -245,7 +247,7 @@ internal fun pieces(change: Change): List<Piece> = listOf(false, true).flatMap {
         run = mutableListOf()
     }
     for (i in all.indices) {
-        val fits = moves(i) && run.lastOrNull().let { it == null || source(it) == source(i) && abs(offset(i) - offset(it)) < 25 }
+        val fits = moves(i) && run.lastOrNull().let { it == null || source(it) == source(i) && abs(offset(i) - offset(it)) < if (all[i].ms - all[it].ms > MISSED_MS) 100 else 25 }
         if (!fits) close()
         if (moves(i)) run += i
     }

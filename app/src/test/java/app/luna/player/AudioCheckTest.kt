@@ -116,4 +116,13 @@ class AudioCheckTest {
         for (late in listOf(0.0, 12.0, 36.0, 60.0, 130.0, -90.0)) assertEquals(late, apart(drums(200.0), drums(200.0 + late), rate, 500.0)!!, 8.0)
         assertNull(apart(tone(440.0, 16.0, 0.5), tone(300.0, 16.0, 0.5), rate, 500.0))
     }
+
+    @Test
+    fun momentsNobodyNotedAreNotSilence() {
+        val whole = change()
+        // The player's own clock is a little behind after such a moment.
+        val moments = whole.moments.filterNot { it.ms - 1234 in 7000..7900 }.map { if (it.ms - 1234 > 7900 && it.helper >= 0) Moment(it.ms, it.new, it.main, it.mainVolume, it.helper - 40, it.helperVolume) else it }
+        val found = check(Change(0, whole.old, whole.new, whole.mix, moments))
+        assertEquals(emptyList<Finding.Kind>(), found.map { it.kind }.filter { it == Finding.Kind.SILENCE })
+    }
 }

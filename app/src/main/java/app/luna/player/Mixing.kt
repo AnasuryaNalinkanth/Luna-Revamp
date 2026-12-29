@@ -42,8 +42,8 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/** One song going into the next. [progress] asks the player itself, so it can't run ahead of the sound. Main thread only. */
-class Mixing(val from: Song, val to: Song, val progress: () -> Float) {
+/** One song going into the next. [progress] asks the player itself, which may only know something new 4 times a second. Main thread only. */
+class Mixing(val from: Song, val to: Song, val lengthMs: Float, val progress: () -> Float) {
     companion object {
         /** Null while songs play on their own. Only [Crossfade] sets it. */
         val now = MutableStateFlow<Mixing?>(null)
@@ -97,8 +97,9 @@ fun MixingCover(ui: PlayerUi, width: Dp, height: Dp, modifier: Modifier) {
         value = withContext(Dispatchers.Default) { Grains(across, down, grain, { x, y -> from.at(x, y, across / down) }, { x, y -> to.at(x, y, across / down) }) }
     }
     if (mix != null) LaunchedEffect(mix) {
+        val glide = Glide(mix.lengthMs)
         while (true) withFrameNanos {
-            progress = mix.progress()
+            progress = glide.frame(it, mix.progress())
             if (progress > 0 && progress < 1) pace.frame(it)
         }
     }
@@ -154,6 +155,37 @@ private fun Bitmap.at(x: Float, y: Float, shape: Float): Int {
     val u = (x - 0.5f) * minOf(1f, shape / own) + 0.5f
     val v = (y - 0.5f) * minOf(1f, own / shape) + 0.5f
     return getPixel((u * width).toInt().coerceIn(0, width - 1), (v * height).toInt().coerceIn(0, height - 1))
+}
+
+/** Moves a mix's progress a little every frame, by the screen's clock. What the player reports comes in steps, so it only corrects that. */
+internal class Glide(private val lengthMs: Float) {
+    private var shown = 0f
+    private var reported = Float.NaN
+    private var reportedAt = 0L
+    private var behind = 0f
+    private var last = 0L
+
+    fun frame(nanos: Long, report: Float): Float {
+        val passed = (nanos - last) / 1e6f / lengthMs
+        last = nanos
+        val first = reported.isNaN()
+        if (report != reported) {
+            // Only a new report says where the sound is now. Until the next one it gets older.
+            reported = report
+            reportedAt = nanos
+            behind = if (first) 0f else report - shown - passed
+            if (first || abs(behind) * lengthMs > 500) { // just opened, or somebody jumped to another place
+                shown = report
+                behind = 0f
+                return shown
+            }
+        }
+        if (nanos - reportedAt > 400_000_000) return shown // the sound has stopped
+        val catchUp = behind * 0.1f
+        behind -= catchUp
+        shown += (passed + catchUp).coerceAtLeast(0f)
+        return shown
+    }
 }
 
 /** One for every mix, so the next one starts with what this phone can do. Main thread only. */

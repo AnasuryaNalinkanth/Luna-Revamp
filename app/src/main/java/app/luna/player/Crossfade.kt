@@ -190,7 +190,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             helper.play()
             val old = main.currentMediaItem?.mediaId
             if (!follow(helper, old, { main.currentPosition - starts }) { main.currentPosition >= starts + AROUND_MS - 60 }) return
-            show { ((helper.currentPosition - mix.leadMs) / mix.lengthMs).toFloat() }
+            show(mix.lengthMs.toFloat()) { ((helper.currentPosition - mix.leadMs) / mix.lengthMs).toFloat() }
             swap(main, helper)
             // The new song may start later than the mix, so until then the old one is still the current one.
             while (inNew() < 0) {
@@ -259,9 +259,9 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
 
     /** Tells the screens about the mix. Before the queue moves on, so they don't slide to the new song first. */
-    private fun show(progress: () -> Float) {
+    private fun show(lengthMs: Float, progress: () -> Float) {
         val new = main.getMediaItemAt(main.nextMediaItemIndex)
-        Mixing.now.value = Mixing((main.currentMediaItem ?: return).toSong(), new.toSong(), progress)
+        Mixing.now.value = Mixing((main.currentMediaItem ?: return).toSong(), new.toSong(), lengthMs, progress)
     }
 
     /** Both play the same sound here, so a straight line keeps it equally loud. */
@@ -298,7 +298,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             helper.play()
             val old = main.currentMediaItem?.mediaId
             if (!follow(helper, old, { main.currentPosition.toDouble() }) { met -> main.currentPosition >= start + if (met) 0 else LATE_MS }) return
-            show { (helper.currentPosition - start).toFloat() / fade }
+            show(fade.toFloat()) { (helper.currentPosition - start).toFloat() / fade }
             swap(main, helper)
             main.seekTo(main.nextMediaItemIndex, 0)
             val next = main.currentMediaItem?.mediaId

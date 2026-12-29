@@ -83,17 +83,14 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         val plan = Triple(main.currentTimeline.getUidOfPeriod(main.currentPeriodIndex), next.mediaId, start)
         if (loaded != plan) {
             if (left < 500) return 500 // too late for this song, it ends normally
-            helper.setMediaItem(item, start)
-            helper.setPlaybackSpeed(mix?.speed ?: 1f)
+            helper.setMediaItem(item, (start - MEET_AHEAD_MS).coerceAtLeast(main.currentPosition))
+            helper.setPlaybackSpeed(1f)
             helper.prepare()
             loaded = plan
         }
-        if (left > 0) return left.coerceAtMost(250)
-        if (left > -1000 && helper.playbackState == Player.STATE_READY) {
-            if (left < -60) helper.seekTo(main.currentPosition) // a late start must not repeat what was just heard
-            blend(start, mix?.lengthMs ?: fade, mix, handover)
-        }
-        return 250
+        if (left > MEET_AHEAD_MS) return (left - MEET_AHEAD_MS).coerceAtMost(250)
+        if (left > -LATE_MS && helper.playbackState == Player.STATE_READY) blend(start, mix?.lengthMs ?: fade, mix, handover)
+        return 100
     }
 
     /** Like [step], for a mix from the editor. Null when it cannot be played, and an ordinary fade has to do. */
@@ -171,9 +168,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         var wait = 0
         var catchUpEnds = Long.MAX_VALUE
         while (!until(met)) {
-            if (helper.playerError != null || !main.playWhenReady || main.currentMediaItem?.mediaId != song ||
-                main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
-            ) return false
+            if (interrupted(song)) return false
             if (SystemClock.elapsedRealtime() >= catchUpEnds) {
                 player.setPlaybackSpeed(1f)
                 catchUpEnds = Long.MAX_VALUE
@@ -205,6 +200,10 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         return true
     }
 
+    /** The listener paused, chose something else than [song] or got a call, or the helper failed. */
+    private fun interrupted(song: String?) = helper.playerError != null || !main.playWhenReady || main.currentMediaItem?.mediaId != song ||
+        main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
+
     /** Both play the same sound here, so a straight line keeps it equally loud. */
     private suspend fun swap(from: Player, to: Player): Boolean {
         for (i in 1..4) {
@@ -228,11 +227,19 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         }
     }
 
+    /**
+     * The helper takes over the old song before the blend, while [main] still plays it. A player that starts only when
+     * it is needed leaves a gap, because Android takes up to a few tenths of a second to let it be heard.
+     */
     private suspend fun blend(start: Long, fade: Long, mix: Mix?, handover: Handover) {
         try {
-            helper.volume = 1f
+            helper.volume = 0f
+            helper.seekTo(main.currentPosition)
             helper.play()
-            main.volume = 0f
+            val old = main.currentMediaItem?.mediaId
+            if (!follow(helper, old, { main.currentPosition.toDouble() }) { met -> main.currentPosition >= start + if (met) 0 else LATE_MS }) return
+            swap(main, helper)
+            helper.setPlaybackSpeed(mix?.speed ?: 1f)
             val from = mix?.inMs ?: 0
             main.seekTo(main.nextMediaItemIndex, from)
             val next = main.currentMediaItem?.mediaId
@@ -240,10 +247,8 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             var wait = 0
             var catchUpEnds = Long.MAX_VALUE
             val offs = mutableListOf<Double>()
-            var fadeFrom = if (mix == null) 0f else -1f // a mix fades in only once the beats have met
-            while (helper.playbackState != Player.STATE_ENDED && helper.playerError == null) {
-                // Pausing, a phone call or picking another song ends the blend at once.
-                if (!main.playWhenReady || main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE || main.currentMediaItem?.mediaId != next) return
+            var fadeFrom = -1f // the old song stays loud until the new one can be heard and, in a mix, their beats have met
+            while (helper.playbackState != Player.STATE_ENDED && !interrupted(next)) {
                 val gone = (helper.currentPosition - start) / (mix?.speed ?: 1f) / fade
                 if (gone >= 1) {
                     if (offs.isNotEmpty()) MixTiming.add(MixTime("${helper.mediaMetadata.title} into ${main.mediaMetadata.title}", offs.maxOf { abs(it) }.roundToInt()))
@@ -271,9 +276,11 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
                     }
                     if (fadeFrom >= 0) offs += off
                 }
+                if (mix == null && fadeFrom < 0 && main.isPlaying && main.currentPosition > from) fadeFrom = gone.coerceAtLeast(0f)
                 if (fadeFrom >= 0) {
-                    helper.volume = handover.volumes((gone - fadeFrom) / (1 - fadeFrom)).first
-                    main.volume = handover.volumes(if (mix == null) main.currentPosition.toFloat() / fade else (gone - fadeFrom) / (1 - fadeFrom)).second
+                    val (oldVolume, newVolume) = handover.volumes((gone - fadeFrom) / (1 - fadeFrom))
+                    helper.volume = oldVolume
+                    main.volume = newVolume
                 }
                 delay(30)
             }
@@ -297,6 +304,8 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         const val MAKE_AHEAD_MS = 90_000L
         const val READINGS = 30 // about a second
         const val CATCH_UP_MS = 1000.0
+        const val MEET_AHEAD_MS = 6000L // room for two corrections and a last look
+        const val LATE_MS = 800L
     }
 }
 

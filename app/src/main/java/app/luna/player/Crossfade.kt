@@ -284,9 +284,11 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             val now = SystemClock.elapsedRealtime()
             if (now >= catchUpEnds) {
                 // A busy phone gets here late and has gone too far, but by a known amount.
-                apart -= (1 - player.playbackParameters.speed) * (now - catchUpStarted)
+                val change = 1 - player.playbackParameters.speed
+                apart -= change * (now - catchUpStarted)
                 Log.d("LunaMix", "Caught up, ${now - catchUpEnds} ms late, so ${apart.toInt()} ms are left")
-                if (abs(apart) > CLOSE_MS / 2) catchUp() else {
+                // A player that has just started says where it is up to 0.1 s wrong, so after its big catch-up only a new reading counts.
+                if (abs(apart) > CLOSE_MS / 2 && abs(change) < BIG_CHANGE) catchUp() else {
                     catchUpEnds = Long.MAX_VALUE
                     readFrom = now + 450 // sound already on its way still has the old speed
                     player.setPlaybackSpeed(1f)
@@ -401,6 +403,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         const val READINGS = 8 // at least, in [READ_MS]
         const val READ_MS = 900L
         const val CATCH_UP_MS = 1000.0
+        const val BIG_CHANGE = 0.3 // of the speed, for a gap over 0.3 s
         const val CLOSE_MS = 20 // two drum hits further apart than this start to sound like two
         const val MEET_AHEAD_MS = 6000L // room for two corrections and a last look
         const val LATE_MS = 800L

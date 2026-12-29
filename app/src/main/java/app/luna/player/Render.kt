@@ -1,6 +1,7 @@
 package app.luna.player
 
 import android.content.Context
+import android.os.Process
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
@@ -295,5 +296,15 @@ object MixClips {
     }
 
     suspend fun make(oldId: String, newId: String, mix: CustomMix): File =
-        runInterruptible(Dispatchers.IO) { MixBench(oldId, newId).use { it.clip(mix) } }
+        runInterruptible(Dispatchers.IO) {
+            // The song that plays meanwhile goes first. Not as low as background work, which gets too little time to be ready.
+            val thread = Process.myTid()
+            val usual = Process.getThreadPriority(thread)
+            Process.setThreadPriority(5)
+            try {
+                MixBench(oldId, newId).use { it.clip(mix) }
+            } finally {
+                Process.setThreadPriority(usual)
+            }
+        }
 }

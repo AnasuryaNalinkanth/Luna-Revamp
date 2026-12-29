@@ -150,6 +150,7 @@ private fun App() {
                         Page.Liked -> LikedScreen()
                         Page.Downloaded -> DownloadsScreen()
                         Page.Settings -> AboveDock { SettingsScreen() }
+                        is Page.SettingsPart -> AboveDock { SettingsCategoryScreen(page.part) }
                         Page.SignIn -> AboveDock { SignInScreen() }
                     }
                 } }

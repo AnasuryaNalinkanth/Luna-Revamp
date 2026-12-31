@@ -29,6 +29,13 @@ class FakePlayer : SimpleBasePlayer(Looper.getMainLooper()) {
     private var repeat = REPEAT_MODE_OFF
     private var uid = 0
 
+    /** What it lets others do, like a real player behind a connection. */
+    var allowed: Player.Commands = Player.Commands.Builder().addAllCommands().build()
+        set(value) {
+            field = value
+            invalidateState()
+        }
+
     /** A call, for example. */
     var suppressed = false
         set(value) {
@@ -48,7 +55,7 @@ class FakePlayer : SimpleBasePlayer(Looper.getMainLooper()) {
     private fun data(item: MediaItem) = MediaItemData.Builder(uid++).setMediaItem(item).setDurationUs(LENGTH_MS * 1000).build()
 
     override fun getState(): State = State.Builder()
-        .setAvailableCommands(Player.Commands.Builder().addAllCommands().build())
+        .setAvailableCommands(allowed)
         .setPlaylist(items).setCurrentMediaItemIndex(if (items.isEmpty()) -1 else index)
         .setContentPositionMs { place() }
         .setPlayWhenReady(wanted, PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)

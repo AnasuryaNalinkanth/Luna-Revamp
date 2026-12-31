@@ -50,6 +50,14 @@ class LogTest {
     }
 
     @Test
+    fun `a play button that does nothing is in the report`() {
+        val player = FakePlayer()
+        player.allowed = player.allowed.buildUpon().remove(androidx.media3.common.Player.COMMAND_PLAY_PAUSE).build()
+        PlayerUi(player).toggle()
+        assertTrue(report(), "The player refused to play" in report())
+    }
+
+    @Test
     fun `a phone that can't write costs the log, not Luna`() {
         val log = LogFile(File(context.cacheDir, "nothing/here"))
         log.add("lost")

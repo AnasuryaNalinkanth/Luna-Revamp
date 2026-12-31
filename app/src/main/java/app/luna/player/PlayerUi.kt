@@ -57,7 +57,7 @@ class PlayerUi(val player: Player) {
         player.repeatMode = Player.REPEAT_MODE_OFF
         player.setMediaItems(songs.map { it.toMediaItem().from(playlist) }, index, 0)
         player.prepare()
-        player.play()
+        start()
     }
 
     /** Plays the last minute of a song, to hear how it goes into the next one. */
@@ -77,13 +77,16 @@ class PlayerUi(val player: Player) {
         if (playing || loading) return player.pause()
         if (player.playbackState == Player.STATE_IDLE) player.prepare() // after an error, or a queue restored at launch
         if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
-        player.play()
+        start()
     }
+
+    /** A player that refuses says so only here. Without this, a tap that does nothing would leave no trace in a report. */
+    private fun start() = if (player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE)) player.play() else Log.w("LunaPlayer", "The player refused to play")
 
     fun playAt(index: Int) {
         player.seekToDefaultPosition(index)
         player.prepare()
-        player.play()
+        start()
     }
 
     fun next() {
@@ -134,7 +137,7 @@ fun rememberPlayerUi(): PlayerUi? {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
         future.addListener({
-            val new = PlayerUi(runCatching { future.get() }.getOrNull() ?: return@addListener)
+            val new = PlayerUi(runCatching { future.get() }.onFailure { Log.w("LunaPlayer", "No connection to the player", it) }.getOrNull() ?: return@addListener)
             new.player.addListener(object : Player.Listener {
                 override fun onEvents(player: Player, events: Player.Events) = new.read(events.contains(Player.EVENT_TIMELINE_CHANGED), events.contains(Player.EVENT_POSITION_DISCONTINUITY))
             })

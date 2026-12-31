@@ -121,7 +121,8 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (!playWhenReady) Log.i("LunaPlayer", "Paused, ${listOf("asked to", "another app took the sound", "headphones unplugged", "by another device", "the queue ended").getOrNull(reason - 1)}")
+                if (playWhenReady) Log.i("LunaPlayer", "Asked to play ${player.currentMediaItem?.mediaId}, player state ${player.playbackState}")
+                else Log.i("LunaPlayer", "Paused, ${listOf("asked to", "another app took the sound", "headphones unplugged", "by another device", "the queue ended").getOrNull(reason - 1)}")
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) songEnded()
             }
 
@@ -314,11 +315,12 @@ class PlaybackService : MediaSessionService() {
 
     internal class Callback : MediaSession.Callback {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-            val usual = super.onConnect(session, controller)
-            if (!controller.isTrusted && !session.isMediaNotificationController(controller)) return usual
-            return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
-                .setAvailableSessionCommands(usual.availableSessionCommands.buildUpon().add(LIKE).build())
-                .setAvailablePlayerCommands(usual.availablePlayerCommands).build()
+            // Not from super.onConnect(), which gives a placeholder that allows nothing. The builder starts with the usual commands.
+            val usual = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+            if (controller.isTrusted || session.isMediaNotificationController(controller)) {
+                usual.setAvailableSessionCommands(MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(LIKE).build())
+            }
+            return usual.build()
         }
 
         override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {

@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.os.Bundle
 import android.os.Looper
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaController
@@ -17,6 +18,7 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -94,5 +96,29 @@ class LikeButtonTest {
         settle()
         assertEquals(listOf(a), Library.liked.value)
         screen.release()
+    }
+
+    @Test
+    fun `the screen can still play, pause, skip and queue`() {
+        val screen = MediaController.Builder(context, session.token).buildAsync().now()
+        for (command in listOf(Player.COMMAND_PLAY_PAUSE, Player.COMMAND_PREPARE, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS, Player.COMMAND_GET_TIMELINE)) {
+            assertTrue("command $command", screen.isCommandAvailable(command))
+        }
+        screen.seekToNextMediaItem()
+        screen.play()
+        repeat(20) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10) }
+        assertEquals("b" to true, player.currentMediaItem?.mediaId to player.playWhenReady)
+        screen.release()
+    }
+
+    @Test
+    fun `an app Android doesn't trust gets what it always did, and can't like`() {
+        fun connect(trusted: Boolean) = PlaybackService.Callback().onConnect(session, MediaSession.ControllerInfo.createTestOnlyControllerInfo("com.example", 1, 2, 1, 1, trusted, Bundle.EMPTY, true))
+        assertTrue(connect(true).availableSessionCommands.contains(LIKE))
+        assertTrue(connect(true).availablePlayerCommands.contains(Player.COMMAND_PLAY_PAUSE))
+        val stranger = MediaSession.ControllerInfo.createTestOnlyControllerInfo("com.example", 1, 2, 1, 1, false, Bundle.EMPTY, true)
+        val usual = MediaSession.ConnectionResult.AcceptedResultBuilder(session, stranger).build()
+        assertEquals(usual.availablePlayerCommands to usual.availableSessionCommands, connect(false).run { availablePlayerCommands to availableSessionCommands })
+        assertFalse(connect(false).availableSessionCommands.contains(LIKE))
     }
 }

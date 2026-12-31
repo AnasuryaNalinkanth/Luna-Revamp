@@ -36,7 +36,7 @@ enum class SettingsCategory(val group: String, val icon: ImageVector, val title:
     APPEARANCE("Interface", Icons.Rounded.Palette, "Appearance", "How the mini player looks"),
     SOUND("Playback", Icons.Rounded.GraphicEq, "Sound quality", "For streaming and for downloads"),
     MIXING("Playback", Icons.Rounded.Shuffle, "Between songs", "Auto Mix and crossfade"),
-    PLAYER("Playback", Icons.Rounded.PlayCircle, "Player", "Broken songs, and playing after you close Luna"),
+    PLAYER("Playback", Icons.Rounded.PlayCircle, "Player", "Broken songs, lyrics, and playing after you close Luna"),
     SUGGESTIONS("Content", Icons.Rounded.AutoAwesome, "Suggestions", "What Home and similar songs can show"),
     UPDATES("App", Icons.Rounded.SystemUpdate, "Updates", "Your version, and checking for a new one"),
     ABOUT("App", Icons.Rounded.Info, "About Luna", "Source code, licence and the last crash"),
@@ -65,6 +65,7 @@ fun SettingsCategoryScreen(category: SettingsCategory) = SettingsPage(category.t
         SettingsCategory.APPEARANCE -> {
             Text("Mini player", Modifier.padding(start = Space.edge, bottom = Space.medium), style = MaterialTheme.typography.titleLarge)
             MiniStyles(now.miniPlayer) { Settings.change(now.copy(miniPlayer = it)) }
+            Choice("Lyrics text size", mapOf(LyricsSize.NORMAL to "Normal", LyricsSize.LARGE to "Large"), now.lyricsSize) { Settings.change(now.copy(lyricsSize = it)) }
         }
         SettingsCategory.SOUND -> {
             Choice("Streaming", qualities, now.streaming) { Settings.change(now.copy(streaming = it)) }
@@ -79,6 +80,7 @@ fun SettingsCategoryScreen(category: SettingsCategory) = SettingsPage(category.t
         SettingsCategory.PLAYER -> {
             SwitchRow(Icons.Rounded.SkipNext, "Skip broken songs", "Move on when a song won't play", now.autoSkip) { Settings.change(now.copy(autoSkip = it)) }
             SwitchRow(Icons.Rounded.PlayCircle, "Keep running when closed", "Music and downloads carry on after you swipe Luna away", now.runWhenClosed) { Settings.change(now.copy(runWhenClosed = it)) }
+            SwitchRow(Icons.Rounded.Lyrics, "More lyrics from LRCLIB", "Used when YouTube Music has none. LRCLIB sees the title and artist of songs Luna looks up", now.lrclib) { Settings.change(now.copy(lrclib = it)) }
         }
         SettingsCategory.SUGGESTIONS -> {
             SwitchRow(Icons.Rounded.Search, "Search suggestions", "Sends what you type to YouTube before you press search", now.suggestSearches) { Settings.change(now.copy(suggestSearches = it)) }

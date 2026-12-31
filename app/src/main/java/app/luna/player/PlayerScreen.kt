@@ -309,7 +309,7 @@ private fun SeekBar(ui: PlayerUi, tint: Tint, modifier: Modifier) {
             track = {
                 Canvas(Modifier.fillMaxWidth().height(thick).clip(CircleShape).background(tint.raised)) {
                     // Starts outside the bar, so its round end is whole even in the first seconds.
-                    drawRoundRect(tint.accent, Offset(-size.height, 0f), Size(size.height + size.width * it.value, size.height), CornerRadius(size.height / 2))
+                    drawRoundRect(tint.bar, Offset(-size.height, 0f), Size(size.height + size.width * it.value, size.height), CornerRadius(size.height / 2))
                     if (light != null) lightAt(light.value)
                 }
             },

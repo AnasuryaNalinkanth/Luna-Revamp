@@ -24,16 +24,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.random.Random
 
-/** Luna's night: the darkest purple, moonlight white, and one bright purple that only the play button and the chosen tab have. */
+/** Luna's night: the darkest purple, moonlight white, and one calm purple that only the play button has. */
 object Night {
-    val purple = Color(0xFF6C3CE1)
+    val purple = Color(0xFF5B4A94)
+
+    /** [purple], light enough to show without anything on it, such as in a bar or a sound wave. */
+    val dawn = Color(0xFF8170B7)
     val deepPurple = Color(0xFF33245A)
 
     /** The purple, light enough to read as text and thin icons on the sky and on [dusk]. */
     val lilac = Color(0xFFB9A8EC)
 
     /** Where the sky begins at the top of Home. */
-    val dusk = Color(0xFF2D1B69)
+    val dusk = Color(0xFF1B1433)
     val moon = Color(0xFFF7F2FF)
     val quiet = Color(0xFFB0A6C8)
 
@@ -108,7 +111,7 @@ fun LunaTheme(content: @Composable () -> Unit) = MaterialTheme(
     content = content,
 )
 
-/** The top of Home: purple dusk with a few still stars, gone before the first covers so that every page ends in the same colour. */
+/** The top of Home: a quiet dusk with a few still stars, gone before the first covers so that every page ends in the same colour. */
 @Composable
 fun NightSky(modifier: Modifier = Modifier) {
     val stars = remember { Random(7).run { List(26) { Triple(nextFloat(), nextFloat(), nextFloat()) } } }

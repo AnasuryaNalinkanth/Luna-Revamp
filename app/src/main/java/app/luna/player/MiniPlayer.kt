@@ -104,9 +104,9 @@ private val tabs = listOf(
 private fun Tabs(current: Int, short: Boolean, onTab: (Int) -> Unit) = Row(Modifier.fillMaxWidth().padding(horizontal = Space.medium, vertical = Space.tiny)) {
     tabs.forEachIndexed { index, tab ->
         val chosen = index == current
-        val fill by animateColorAsState(if (chosen) Night.purple else Color.Transparent, tween(200), label = "tab")
+        val fill by animateColorAsState(if (chosen) Night.deepPurple else Color.Transparent, tween(200), label = "tab")
         val ink = if (chosen) Night.moon else Night.quiet
-        val icon = @Composable { Box(Modifier.size(60.dp, 32.dp).background(fill, CircleShape), Alignment.Center) { Icon(if (chosen) tab.chosen else tab.icon, null, Modifier.size(24.dp), ink) } }
+        val icon = @Composable { Box(Modifier.size(60.dp, 32.dp).background(fill, CircleShape), Alignment.Center) { Icon(if (chosen) tab.chosen else tab.icon, null, Modifier.size(24.dp), if (chosen) Night.lilac else ink) } }
         val name = @Composable { Text(tab.name, color = ink, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
         val area = Modifier.weight(1f).clip(RoundedCornerShape(Corner.medium)).selectable(chosen, role = Role.Tab) { onTab(index) }.padding(vertical = Space.small)
         if (short) {

@@ -30,9 +30,9 @@ import kotlin.math.sin
 
 /** The colours of a screen that belongs to one cover. */
 @Immutable
-data class Tint(val sky: Color, val raised: Color, val accent: Color, val quiet: Color, val moon: Color)
+data class Tint(val sky: Color, val raised: Color, val accent: Color, val quiet: Color, val moon: Color, val bar: Color = accent)
 
-val nightTint = Tint(Night.sky, Night.raised, Night.purple, Night.quiet, Night.moon)
+val nightTint = Tint(Night.sky, Night.raised, Night.purple, Night.quiet, Night.moon, Night.dawn)
 
 private const val SLICES = 24
 
@@ -89,5 +89,5 @@ fun rememberTint(url: String?): Tint {
     }
     @Composable
     fun fade(to: Color) = animateColorAsState(to, tween(500), label = "tint").value
-    return Tint(fade(tint.sky), fade(tint.raised), fade(tint.accent), fade(tint.quiet), fade(tint.moon))
+    return Tint(fade(tint.sky), fade(tint.raised), fade(tint.accent), fade(tint.quiet), fade(tint.moon), fade(tint.bar))
 }

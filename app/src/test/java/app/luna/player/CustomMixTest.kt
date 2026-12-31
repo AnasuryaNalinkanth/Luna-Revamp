@@ -43,6 +43,21 @@ class CustomMixTest {
     }
 
     @Test
+    fun aBeatEarlierIsNeverLater() {
+        val (old, new) = song(120.0) to song(120.0)
+        val first = CustomMix(0.0, 0.0, 500.0, 1f).fitted(old, new, 0 to 0)
+        assertNull("no room", first.movedByBeats(old, new, true, -4))
+        var mix = first
+        while (true) {
+            val moved = mix.movedByBeats(old, new, true, -1) ?: break
+            assertEquals(mix.outMs - 500, moved.outMs, 0.01)
+            mix = moved
+        }
+        assertTrue("${mix.outMs}", mix.outMs - 500 < AROUND_MS)
+        assertEquals(mix.outMs + 500, mix.movedByBeats(old, new, true, 1)!!.outMs, 0.01)
+    }
+
+    @Test
     fun saysWhenSongsDoNotSuit() {
         fun warning(old: Wave, new: Wave) = CustomMix.first(old, new)!!.warning(old, new)
         assertNull(warning(song(120.0), song(122.0)))

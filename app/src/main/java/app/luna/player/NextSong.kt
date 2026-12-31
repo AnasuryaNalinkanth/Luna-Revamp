@@ -47,7 +47,7 @@ class NextSong(context: Context, private val player: Player, private val scope: 
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.w("LunaMix", "Could not hear whether $id fits: ${e.message}")
+                    Log.w("LunaMix", "Could not hear whether $id fits", e)
                     0
                 }
             }
@@ -58,7 +58,7 @@ class NextSong(context: Context, private val player: Player, private val scope: 
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("LunaMix", "Could not choose the next song: ${e.message}")
+            Log.w("LunaMix", "Could not choose the next song", e)
         }
     }
 

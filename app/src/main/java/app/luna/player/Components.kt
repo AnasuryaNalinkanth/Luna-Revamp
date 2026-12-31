@@ -93,8 +93,8 @@ fun Avatar(size: Dp) {
 }
 
 @Composable
-fun IconAction(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = Night.quiet, size: Dp = 24.dp) =
-    IconButton(onClick, modifier) { Icon(icon, label, Modifier.size(size), tint) }
+fun IconAction(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = Night.quiet, size: Dp = 24.dp, enabled: Boolean = true) =
+    IconButton(onClick, modifier, enabled) { Icon(icon, label, Modifier.size(size), if (enabled) tint else tint.copy(alpha = 0.3f)) }
 
 /** One of a few things to show, as a pill. */
 @Composable

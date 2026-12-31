@@ -127,13 +127,13 @@ object Library {
 
     private fun addNew(table: String, row: ContentValues) = db.insertWithOnConflict(table, null, row, SQLiteDatabase.CONFLICT_IGNORE)
 
-    fun setMix(id: Long, mix: PlaylistMix) = change(Part.PLAYLISTS) { db.update("playlists", values("mix" to lunaJson.encodeToString(mix)), "id = $id", null) }
-
-    /** Works on what is saved now, not on what a screen or the player last saw, so it never undoes a newer change. */
-    fun alignMix(id: Long, old: Song, new: Song, heard: Pair<Wave, Wave>) = change(Part.PLAYLISTS) {
-        val mix = read("SELECT mix FROM playlists WHERE id = $id") { it.getString(0) }.firstOrNull()?.let { readable<PlaylistMix>(it) } ?: return@change
-        db.update("playlists", values("mix" to lunaJson.encodeToString(mix.aligned(old, new, heard))), "id = $id", null)
+    /** [to] is given what is saved now, not what a screen or the player last saw, so it never undoes a newer change. */
+    fun changeMix(id: Long, to: (PlaylistMix) -> PlaylistMix) = change(Part.PLAYLISTS) {
+        val mix = read("SELECT mix FROM playlists WHERE id = $id") { it.getString(0)?.let { json -> readable<PlaylistMix>(json) } ?: PlaylistMix() }.firstOrNull() ?: return@change
+        db.update("playlists", values("mix" to lunaJson.encodeToString(to(mix))), "id = $id", null)
     }
+
+    fun alignMix(id: Long, old: Song, new: Song, heard: Pair<Wave, Wave>) = changeMix(id) { it.aligned(old, new, heard) }
 
     fun deletePlaylist(id: Long) = change(Part.PLAYLISTS) {
         imported(id)?.let { remember(it, removed = true) }

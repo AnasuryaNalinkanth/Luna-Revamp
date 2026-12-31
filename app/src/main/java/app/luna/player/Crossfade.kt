@@ -7,6 +7,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.FileDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -32,8 +33,11 @@ import kotlin.math.sin
  * knows nothing about the queue, plays out the old song's tail. If the helper fails, only the blend is lost.
  */
 @OptIn(UnstableApi::class)
-class Crossfade(context: Context, private val main: Player, sources: MediaSource.Factory, private val scope: CoroutineScope) {
-    private val lazyHelper = lazy { ExoPlayer.Builder(context, sources).setRenderersFactory(FineRenderers(context)).build() }
+class Crossfade(
+    context: Context, private val main: Player, sources: MediaSource.Factory, private val scope: CoroutineScope,
+    makeHelper: () -> ExoPlayer = { ExoPlayer.Builder(context, sources).setRenderersFactory(FineRenderers(context)).build() },
+) {
+    private val lazyHelper = lazy(makeHelper)
     private val clips = ProgressiveMediaSource.Factory(FileDataSource.Factory())
     private val helper by lazyHelper // never made while crossfade is off
 
@@ -129,7 +133,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w("LunaMix", "Could not hear where the song ends: ${e.message}")
+                Log.w("LunaMix", "Could not hear where the song ends", e)
                 null
             }
         }
@@ -155,7 +159,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w("LunaMix", "Auto Mix could not listen: ${e.message}")
+                Log.w("LunaMix", "Auto Mix could not listen", e)
                 null
             }
         }
@@ -163,7 +167,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
     }
 
     /** The song has played past the last moment its clip could take over. */
-    private fun CustomMix.isMissed() = main.currentPosition > startsMs + MEET_MS - 2000
+    private fun CustomMix.isMissed() = main.currentPosition > latestMs
 
     /** Puts a mix saved while songs were heard too early on the beat. It plays as it was saved until that is done. */
     private fun align(old: MediaItem, new: MediaItem, mix: CustomMix, length: Long) {
@@ -180,7 +184,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w("LunaMix", "Could not check a saved mix: ${e.message}")
+                Log.w("LunaMix", "Could not check a saved mix", e)
             }
         }
     }
@@ -203,7 +207,7 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.w("LunaMix", "Could not make the mix: ${e.message}")
+                    Log.w("LunaMix", "Could not make the mix", e)
                     null
                 }
             }.also { clip = key to it }
@@ -229,26 +233,28 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
      * The clip holds the end of the old song, the mix and the start of the new one, so [main] only has to be left and
      * joined while both play the same sound. Each time, whichever of the two is silent catches up with the other first.
      */
-    private suspend fun playClip(mix: CustomMix) {
+    internal suspend fun playClip(mix: CustomMix) {
         val starts = mix.startsMs
+        val coming = coming()
         fun inNew() = mix.inMs + helper.currentPosition - mix.leadMs
         try {
             helper.volume = 0f
             helper.seekTo((main.currentPosition - starts).toLong())
             helper.play()
             val old = main.currentMediaItem?.mediaId
-            if (!follow(helper, old, { main.currentPosition - starts }) { main.currentPosition >= starts + MEET_MS - 60 }) return
+            if (!follow(helper, old, coming, { main.currentPosition - starts }) { main.currentPosition >= starts + MEET_MS - 60 }) return
             show(mix.lengthMs.toFloat()) { ((helper.currentPosition - mix.leadMs) / mix.lengthMs).toFloat() }
             swap(main, helper)
             // The new song may start later than the mix, so until then the old one is still the current one.
             while (inNew() < 0) {
-                if (interrupted(old)) return
+                if (!undisturbed(old, coming)) return
                 delay(30)
             }
+            if (!undisturbed(old, coming)) return
             main.seekTo(main.nextMediaItemIndex, inNew().toLong())
             val new = main.currentMediaItem?.mediaId
             val ends = mix.leadMs + mix.lengthMs
-            follow(main, new, { inNew() }) { met ->
+            follow(main, new, null, { inNew() }) { met ->
                 helper.playbackState == Player.STATE_ENDED || helper.currentPosition >= ends + if (met) 0 else (mix.tailMs - 500).toInt()
             } && swap(helper, main)
         } finally {
@@ -261,9 +267,9 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
 
     /**
      * Keeps the silent [player] at the place [target] says, until [until], which is told whether they have met.
-     * False when the listener did something else: paused, chose another song or jumped, or when the clip failed.
+     * False when the listener did something else: chose another song, changed what is [coming] or jumped, or when the clip failed.
      */
-    private suspend fun follow(player: Player, song: String?, target: () -> Double, until: (Boolean) -> Boolean): Boolean {
+    private suspend fun follow(player: Player, song: String?, coming: Any?, target: () -> Double, until: (Boolean) -> Boolean): Boolean {
         val readings = mutableListOf<Double>()
         var met = false
         var last: Double? = null
@@ -278,8 +284,18 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
             catchUpEnds = catchUpStarted + time.toLong()
             player.setPlaybackSpeed((1 - apart / time).toFloat())
         }
-        while (!until(met)) {
-            if (interrupted(song)) return false
+        while (true) {
+            if (isHeld()) {
+                if (!undisturbed(song, coming)) return false
+                // Neither player starts again at once, so all that was measured is worth nothing now.
+                met = false
+                last = null
+                readings.clear()
+                catchUpEnds = Long.MAX_VALUE
+                readFrom = SystemClock.elapsedRealtime() + 450
+                player.setPlaybackSpeed(1f)
+            } else if (!undisturbed(song, coming)) return false
+            if (until(met)) break
             val now = SystemClock.elapsedRealtime()
             if (now >= catchUpEnds) {
                 // A busy phone gets here late and has gone too far, but by a known amount.
@@ -319,9 +335,30 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
         return true
     }
 
-    /** The listener paused, chose something else than [song] or got a call, or the helper failed. */
-    private fun interrupted(song: String?) = helper.playerError != null || !main.playWhenReady || main.currentMediaItem?.mediaId != song ||
-        main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
+    /** The queue entry after this one, by its own ID, because a song can be queued twice. Null when nothing follows. */
+    private fun coming(): Any? = main.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let { main.currentTimeline.getWindow(it, Timeline.Window()).uid }
+
+    private fun isHeld() = !main.playWhenReady || main.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
+
+    /**
+     * Whether the mix can go on. While the listener has paused or is in a call it waits here, with the helper. False when
+     * they chose something else than [song] or jumped, when the helper failed, or when something else than [next] follows
+     * now. That is null once the queue has moved on. Nothing may wait between this and using the queue, or it can change again.
+     */
+    private suspend fun undisturbed(song: String?, next: Any?): Boolean {
+        fun same() = helper.playerError == null && main.currentMediaItem?.mediaId == song &&
+            (next == null || next == coming() && main.repeatMode != Player.REPEAT_MODE_ONE)
+        if (!isHeld()) return same()
+        helper.pause()
+        val at = main.currentPosition
+        while (isHeld()) {
+            if (!same() || main.playbackState == Player.STATE_IDLE) return false
+            delay(30)
+        }
+        if (!same() || abs(main.currentPosition - at) > 1000) return false
+        helper.play()
+        return true
+    }
 
     /** Tells the screens about the mix. Before the queue moves on, so they don't slide to the new song first. */
     private fun show(lengthMs: Float, progress: () -> Float) {
@@ -356,19 +393,21 @@ class Crossfade(context: Context, private val main: Player, sources: MediaSource
      * The helper takes over the old song before the fade, while [main] still plays it. A player that starts only when
      * it is needed leaves a gap, because Android takes up to a few tenths of a second to let it be heard.
      */
-    private suspend fun blend(start: Long, fade: Long, handover: Handover) {
+    internal suspend fun blend(start: Long, fade: Long, handover: Handover) {
+        val coming = coming()
         try {
             helper.volume = 0f
             helper.seekTo(main.currentPosition)
             helper.play()
             val old = main.currentMediaItem?.mediaId
-            if (!follow(helper, old, { main.currentPosition.toDouble() }) { met -> main.currentPosition >= start + if (met) 0 else LATE_MS }) return
+            if (!follow(helper, old, coming, { main.currentPosition.toDouble() }) { met -> main.currentPosition >= start + if (met) 0 else LATE_MS }) return
             show(fade.toFloat()) { (helper.currentPosition - start).toFloat() / fade }
             swap(main, helper)
+            if (!undisturbed(old, coming)) return
             main.seekTo(main.nextMediaItemIndex, 0)
             val next = main.currentMediaItem?.mediaId
             var from: Float? = null // the old song stays loud until the new one can be heard
-            while (helper.playbackState != Player.STATE_ENDED && !interrupted(next)) {
+            while (helper.playbackState != Player.STATE_ENDED && undisturbed(next, null)) {
                 val gone = (helper.currentPosition - start).toFloat() / fade
                 if (gone >= 1) return
                 if (from == null && main.isPlaying && main.currentPosition > 0) from = gone.coerceAtLeast(0f)

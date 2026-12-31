@@ -182,7 +182,7 @@ fun PlaylistScreen(id: Long) {
         if (moving) return@SongsPage DialogButton("Done") { moving = false }
         if (songs.size > 1) IconAction(Icons.Rounded.SwapVert, "Reorder songs", { moving = true })
         if (songs.size > 1) IconAction(
-            Icons.Rounded.Tune, if (mix.on) "Turn off mix" else "Mix this playlist", { Library.setMix(id, mix.copy(on = !mix.on)) },
+            Icons.Rounded.Tune, if (mix.on) "Turn off mix" else "Mix this playlist", { Library.changeMix(id) { it.copy(on = !mix.on) } },
             tint = if (mix.on) Night.lilac else Night.quiet,
         )
         IconAction(Icons.Rounded.Edit, "Rename playlist", { renaming = true })
@@ -195,14 +195,14 @@ fun PlaylistScreen(id: Long) {
         itemsIndexed(songs, key = { _, song -> song.id }) { index, song ->
             Column(Modifier.animateItem()) {
                 SongRow(song, { luna.player?.play(songs, index, id) }, menu = SongMenu(song, playlistId = id), note = if (mix.on) tempos[Waves.key(song.id)]?.let { "$it BPM" } else null)
-                if (mix.on && index < songs.lastIndex) HandoverRow(mix.between(song, songs[index + 1])) { editing = index }
+                if (mix.on && index < songs.lastIndex) HandoverRow(mix.between(song, songs[index + 1]), index > 0 && !mix.leavesRoom(songs[index - 1], song, songs[index + 1])) { editing = index }
             }
         }
     }
     editing?.takeIf { it < songs.lastIndex }?.let { index ->
         val (old, new) = songs[index] to songs[index + 1]
         HandoverSheet(
-            old, new, mix.between(old, new), { Library.setMix(id, mix.with(old, new, it)) },
+            old, new, mix.between(old, new), { to -> Library.changeMix(id) { it.with(old, new, to) } },
             { luna.player?.playEnd(songs, index, id) },
             { editing = null; luna.open(Page.MixEditor(id, old, new)) }, { editing = null },
         )

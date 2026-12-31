@@ -1,6 +1,7 @@
 package app.luna.player
 
 import android.content.ComponentName
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -138,7 +139,7 @@ fun rememberPlayerUi(): PlayerUi? {
                 override fun onEvents(player: Player, events: Player.Events) = new.read(events.contains(Player.EVENT_TIMELINE_CHANGED), events.contains(Player.EVENT_POSITION_DISCONTINUITY))
             })
             ui = new
-        }, context.mainExecutor)
+        }, ContextCompat.getMainExecutor(context)) // Android 8 has none of its own
         onDispose { MediaController.releaseFuture(future) }
     }
     return ui

@@ -60,7 +60,11 @@ fun SettingsCategoryScreen(category: SettingsCategory) = SettingsPage(category.t
     val links = LocalUriHandler.current
     val now by Settings.now.collectAsStateWithLifecycle()
     when (category) {
-        SettingsCategory.ACCOUNT -> AccountSettings()
+        SettingsCategory.ACCOUNT -> {
+            AccountSettings()
+            val context = LocalContext.current
+            SettingRow(Icons.Rounded.Link, "Open links in Luna", "Add YouTube links in Android's settings. Sharing a link to Luna always works", { Links.openSettings(context) })
+        }
         SettingsCategory.APPEARANCE -> {
             Text("Mini player", Modifier.padding(start = Space.edge, bottom = Space.medium), style = MaterialTheme.typography.titleLarge)
             MiniStyles(now.miniPlayer) { Settings.change(now.copy(miniPlayer = it)) }

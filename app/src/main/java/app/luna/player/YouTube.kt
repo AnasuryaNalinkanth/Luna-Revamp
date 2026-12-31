@@ -87,6 +87,15 @@ object YouTube {
     suspend fun similarSongs(videoId: String): List<Song> =
         tube.watchQueue(videoId = videoId, playlistId = "RDAMVM$videoId").items.items.map { it.toSong() }
 
+    /** Title, artist and cover of a song that only its ID is known of. Null when there is none, and a newer ID when YouTube Music replaced it. */
+    suspend fun song(videoId: String): Song? = tube.watchQueue(videoId = videoId).run {
+        items.items.find { it.id == videoId } ?: currentIndex?.let(items.items::getOrNull)
+    }?.toSong()
+
+    /** The album whose songs are in [list], a playlist YouTube Music makes for every album. */
+    suspend fun albumOf(list: String): String? =
+        tube.playlistPage(list, false)?.items?.items?.firstNotNullOfOrNull { (it as? SongItem)?.album?.id }
+
     /** What YouTube Music thinks is being typed. */
     suspend fun suggestions(typed: String): List<String> =
         tube.getSearchSuggestions(YouTubeClient.WEB_REMIX, typed).body<GetSearchSuggestionsResponse>().words()

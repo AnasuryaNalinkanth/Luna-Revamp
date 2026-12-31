@@ -40,13 +40,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) // Luna is always dark, whatever the phone is set to
         enableEdgeToEdge(bars, bars)
-        if (savedInstanceState == null) Downloads.resume(this)
+        if (savedInstanceState == null) {
+            Downloads.resume(this)
+            Links.take(intent)
+        }
         Updates.onInstallResult(this, intent)
         setContent { LunaTheme { Surface(Modifier.fillMaxSize()) { App() } } }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        Links.take(intent)
         Updates.onInstallResult(this, intent)
     }
 }
@@ -113,6 +117,9 @@ private fun App() {
             // Only a head start. A real problem shows up when searching or playing.
         }
     }
+
+    val link by Links.waiting.collectAsStateWithLifecycle()
+    LaunchedEffect(link, player) { Links.follow(link ?: return@LaunchedEffect, luna, player ?: return@LaunchedEffect) }
 
     val refusing = YouTube.refusals.askAgainAt.collectAsStateWithLifecycle().value != null
     LaunchedEffect(refusing) {

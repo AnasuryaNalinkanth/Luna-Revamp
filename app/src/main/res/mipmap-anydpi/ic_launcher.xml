@@ -1,4 +1,8 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/night" />
     <foreground android:drawable="@mipmap/ic_launcher_art" />
+    <!-- Android 13 and later draw this in the wallpaper's colours. The inset keeps it inside the circle every icon shape shows. -->
+    <monochrome>
+        <inset android:drawable="@drawable/ic_moon" android:inset="25%" />
+    </monochrome>
 </adaptive-icon>

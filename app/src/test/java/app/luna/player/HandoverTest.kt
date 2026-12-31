@@ -2,8 +2,6 @@ package app.luna.player
 
 import android.os.Looper
 import androidx.annotation.OptIn
-import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.FileDataSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -49,13 +47,16 @@ class HandoverTest {
     fun start() {
         val context = RuntimeEnvironment.getApplication()
         Settings.init(context)
+        Settings.change(Settings.Values())
+        Loudness.init(context)
+        SleepTimer.stop.value = null
         main = FakePlayer()
         helper = FakePlayer()
         crossfade = Crossfade(context, main, ProgressiveMediaSource.Factory(FileDataSource.Factory()), scope) { helper.asExoPlayer() }
         main.setMediaItems(listOf("a", "b", "c").map(::song), 0, 0)
         main.prepare()
         main.play()
-        helper.setMediaItem(MediaItem.fromUri("file:///clip.wav"))
+        helper.setMediaItem(song("a")) // a clip or the old song, which is the same to a player
         helper.prepare()
     }
 
@@ -157,6 +158,45 @@ class HandoverTest {
         assertTrue(change.isCompleted)
         assertEquals("c" to 1f, now() to main.volume)
         assertFalse(helper.playWhenReady)
+    }
+
+    @Test
+    fun `stopping at the end of this song calls off the mix, until the next one has taken over`() {
+        clip()
+        wait(4000)
+        SleepTimer.stop.value = SleepTimer.SongEnd
+        wait(8000)
+        assertEquals("a" to 1f, now() to main.volume)
+        SleepTimer.stop.value = null
+        again()
+        clip()
+        wait(8000)
+        SleepTimer.stop.value = SleepTimer.SongEnd
+        wait(1000)
+        assertEquals("b", now())
+        assertFalse(change.isCompleted)
+    }
+
+    @Test
+    fun `loud songs are turned down before, during and after a fade`() {
+        Loudness.learn("a", 6.0206) // twice as loud as usual
+        Loudness.learn("b", 12.0412)
+        crossfade.applyVolume()
+        assertEquals(0.5f, main.volume, 0.001f)
+        fade()
+        wait(6100)
+        assertEquals("the old song goes on as loud as it was", 0.5f, helper.volume, 0.02f)
+        wait(3000)
+        assertTrue("${main.volume}", main.volume in 0.1f..0.24f)
+        crossfade.sleep = 0.5f
+        wait(6000)
+        assertEquals("b", now())
+        assertEquals(0.125f, main.volume, 0.001f)
+        crossfade.sleep = 1f
+        assertEquals(0.25f, main.volume, 0.001f)
+        Settings.change(Settings.now.value.copy(evenLoudness = false))
+        crossfade.applyVolume()
+        assertEquals(1f, main.volume, 0.001f)
     }
 
     /** Back to the start for another round. */

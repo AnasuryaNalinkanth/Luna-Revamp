@@ -224,18 +224,24 @@ private const val SPARE_MS = 20.0 // a stretched part ends in a little silence, 
  * Makes the clips for two songs. Reading and stretching them is the slow part, so the sound is kept until [close] and
  * trying another curve only mixes again. Not for the main thread, nor for two threads at once.
  */
-class MixBench(oldId: String, newId: String) : Closeable {
+class MixBench(private val oldId: String, private val newId: String) : Closeable {
     private val names = "${Waves.key(oldId)}>${Waves.key(newId)}"
     private val old = lazy { SoundReader(songSource(), songUri(oldId)) }
     private val new = lazy { SoundReader(songSource(), songUri(newId)) }
     private var newSound: Pair<List<Any>, Stereo>? = null
     private var oldSound: Pair<List<Any>, ShortArray>? = null
 
+    /** Both songs are as loud in the clip as they are by themselves, or it would be heard when the players change. */
+    private fun gains() = Loudness.gain(oldId) to Loudness.gain(newId)
+
+    private fun ShortArray.times(gain: Float) = if (gain == 1f) this else ShortArray(size) { (this[it] * gain).roundToInt().toShort() }
+
     fun clip(mix: CustomMix): File {
-        val file = MixClips.file(names, mix)
-        if (file.isFile) return file.also { it.setLastModified(System.currentTimeMillis()) }
-        val (old, new) = sounds(mix)
-        return MixClips.save(file, render(old, new.samples, (mix.leadMs * new.rate / 1000).roundToInt(), new.rate, mix, (mix.tailMs * new.rate / 1000).roundToInt()), new.rate)
+        fun file() = MixClips.file(gains().let { if (it == 1f to 1f) names else "$names $it" }, mix)
+        file().let { if (it.isFile) return it.also { it.setLastModified(System.currentTimeMillis()) } }
+        val (old, new) = sounds(mix) // reading a song can be how its loudness gets known
+        val (oldGain, newGain) = gains()
+        return MixClips.save(file(), render(old.times(oldGain), new.samples.times(newGain), (mix.leadMs * new.rate / 1000).roundToInt(), new.rate, mix, (mix.tailMs * new.rate / 1000).roundToInt()), new.rate)
     }
 
     /** Both songs as they go into the mix: the old one at its new speed, and the new one from where the mix starts. */

@@ -28,6 +28,8 @@ object Settings {
         val offerImport: Boolean = true,
         val streaming: AudioQuality = AudioQuality.AUTO,
         val downloading: AudioQuality = AudioQuality.HIGH,
+        /** Whether loud songs are turned down, see [Loudness]. */
+        val evenLoudness: Boolean = true,
         val transition: Transition = Transition.OFF,
         val crossfadeSeconds: Int = 6,
         val miniPlayer: MiniStyle = MiniStyle.CARD,
@@ -62,7 +64,11 @@ object Settings {
     }
 }
 
-/** When the music stops, in clock milliseconds. [PlaybackService] does the stopping. */
+/** When the music stops, or null when it doesn't. One value, so that two timers can never run at once. [PlaybackService] does the stopping. */
 object SleepTimer {
-    val endsAt = MutableStateFlow<Long?>(null)
+    sealed interface Stop
+    data class At(val clockMs: Long) : Stop
+    data object SongEnd : Stop
+
+    val stop = MutableStateFlow<Stop?>(null)
 }

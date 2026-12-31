@@ -238,6 +238,7 @@ object YouTube {
         }
         refusals.answered()
         Log.i("LunaYouTube", "stream from ${stream.clientName} ${stream.codecs} ${stream.bitrate} in ${(System.nanoTime() - started) / 1_000_000} ms")
+        stream.loudnessDb?.let { Loudness.learn(videoId, it) }
         streams[videoId to quality] = stream
         return stream
     }

@@ -54,6 +54,7 @@ class LunaApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         Settings.init(this)
+        Loudness.init(this)
         Waves.init(this)
         MixClips.init(this)
         AudioCheck.init(this)

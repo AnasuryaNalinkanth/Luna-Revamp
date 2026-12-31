@@ -271,23 +271,26 @@ private fun LikeButton(song: Song, tint: Tint) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SleepButton() {
-    val end by SleepTimer.endsAt.collectAsStateWithLifecycle()
+    val stop by SleepTimer.stop.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf(false) }
     val context = LocalContext.current
     Row(
-        Modifier.glass().clickable(role = Role.Button) { open = true }.defaultMinSize(48.dp, 48.dp).padding(horizontal = Space.medium),
+        Modifier.glass().clickable(onClickLabel = if (stop != null) "Turn off" else null, role = Role.Button) { if (stop != null) SleepTimer.stop.value = null else open = true }.defaultMinSize(48.dp, 48.dp).padding(horizontal = Space.medium),
         Arrangement.Center, Alignment.CenterVertically,
     ) {
         Icon(Icons.Rounded.Bedtime, "Sleep timer", tint = Color.White)
-        end?.let { Text("Until " + DateFormat.getTimeFormat(context).format(it), Modifier.padding(start = Space.small), Color.White, style = MaterialTheme.typography.labelLarge) }
+        stop?.let {
+            Text(if (it is SleepTimer.At) "Until " + DateFormat.getTimeFormat(context).format(it.clockMs) else "Until this song ends", Modifier.padding(horizontal = Space.small), Color.White, style = MaterialTheme.typography.labelLarge)
+            Icon(Icons.Rounded.Close, null, Modifier.size(18.dp), Color.White)
+        }
     }
     if (open) ModalBottomSheet({ open = false }, containerColor = Night.card) {
-        Text("Stop the music in", Modifier.padding(start = Space.edge, bottom = Space.small), style = MaterialTheme.typography.titleLarge)
+        Text("Stop the music", Modifier.padding(start = Space.edge, bottom = Space.small), style = MaterialTheme.typography.titleLarge)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+            ActionRow(Icons.Rounded.MusicNote, "At the end of this song") { SleepTimer.stop.value = SleepTimer.SongEnd; open = false }
             listOf(15, 30, 45, 60, 90).forEach { minutes ->
-                ActionRow(Icons.Rounded.Bedtime, "$minutes minutes") { SleepTimer.endsAt.value = System.currentTimeMillis() + minutes * 60_000L; open = false }
+                ActionRow(Icons.Rounded.Bedtime, "In $minutes minutes") { SleepTimer.stop.value = SleepTimer.At(System.currentTimeMillis() + minutes * 60_000L); open = false }
             }
-            if (end != null) ActionRow(Icons.Rounded.Close, "Turn off") { SleepTimer.endsAt.value = null; open = false }
         }
     }
 }

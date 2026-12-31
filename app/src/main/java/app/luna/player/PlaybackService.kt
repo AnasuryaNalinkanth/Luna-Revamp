@@ -97,6 +97,7 @@ class PlaybackService : MediaSessionService() {
         }
         crossfade = Crossfade(this, player, sources, scope)
         scope.launch { crossfade.run() }
+        scope.launch { combine(Settings.now, Loudness.known) { _, _ -> }.collect { crossfade.applyVolume() } }
         scope.launch { Settings.now.map { it.checkAudio }.distinctUntilChanged().collectLatest { if (it) crossfade.record() } }
 
         queueFile = QueueFile.of(this)
@@ -121,7 +122,14 @@ class PlaybackService : MediaSessionService() {
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (!playWhenReady) Log.i("LunaPlayer", "Paused, ${listOf("asked to", "another app took the sound", "headphones unplugged", "by another device", "the queue ended").getOrNull(reason - 1)}")
+                if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) songEnded()
             }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) songEnded() // the last one, which may end without a pause
+            }
+
+            private fun songEnded() = SleepTimer.stop.compareAndSet(SleepTimer.SongEnd, null)
 
             private fun onSongHeard() {
                 justChosen = false
@@ -159,6 +167,7 @@ class PlaybackService : MediaSessionService() {
 
             override fun onEvents(player: Player, events: Player.Events) {
                 current.value = player.currentMediaItem?.mediaId
+                if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) crossfade.applyVolume()
                 // Both, because playing carries on without a break when one song follows another.
                 if (player.isPlaying && events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) onSongHeard()
                 if (events.containsAny(
@@ -186,10 +195,22 @@ class PlaybackService : MediaSessionService() {
         }
 
         scope.launch {
-            SleepTimer.endsAt.collectLatest { end ->
-                delay((end ?: return@collectLatest) - System.currentTimeMillis())
-                player.pause()
-                SleepTimer.endsAt.value = null
+            SleepTimer.stop.collectLatest { stop ->
+                player.pauseAtEndOfMediaItems = stop == SleepTimer.SongEnd
+                if (stop !is SleepTimer.At) return@collectLatest
+                delay(stop.clockMs - SLEEP_FADE_MS - System.currentTimeMillis())
+                try {
+                    while (true) {
+                        val left = stop.clockMs - System.currentTimeMillis()
+                        if (left <= 0) break
+                        crossfade.sleep = (left.toFloat() / SLEEP_FADE_MS).coerceAtMost(1f)
+                        delay(100)
+                    }
+                    player.pause()
+                } finally {
+                    crossfade.sleep = 1f // also when the listener turns the timer off meanwhile
+                }
+                SleepTimer.stop.value = null
             }
         }
 
@@ -285,6 +306,10 @@ class PlaybackService : MediaSessionService() {
         Log.i("LunaPlayer", if (to == null) "No download to play instead" else "Playing a download instead")
         player.seekToDefaultPosition(to ?: return)
         player.prepare()
+    }
+
+    private companion object {
+        const val SLEEP_FADE_MS = 20_000L
     }
 
     internal class Callback : MediaSession.Callback {

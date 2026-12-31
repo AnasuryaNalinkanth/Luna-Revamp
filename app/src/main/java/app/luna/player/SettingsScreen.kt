@@ -33,7 +33,7 @@ import kotlin.math.roundToInt
 enum class SettingsCategory(val group: String, val icon: ImageVector, val title: String, val about: String) {
     ACCOUNT("Account", Icons.Rounded.AccountCircle, "YouTube Music", "Sign in and bring your music over"),
     APPEARANCE("Interface", Icons.Rounded.Palette, "Appearance", "Mini player, colours, animation and lyrics size"),
-    SOUND("Playback", Icons.Rounded.GraphicEq, "Sound quality", "For streaming and for downloads"),
+    SOUND("Playback", Icons.Rounded.GraphicEq, "Sound", "Quality and loudness"),
     MIXING("Playback", Icons.Rounded.Shuffle, "Between songs", "Auto Mix and crossfade"),
     PLAYER("Playback", Icons.Rounded.PlayCircle, "Player", "Broken songs, lyrics, and playing after you close Luna"),
     SUGGESTIONS("Content", Icons.Rounded.AutoAwesome, "Suggestions", "What Home and similar songs can show"),
@@ -74,6 +74,7 @@ fun SettingsCategoryScreen(category: SettingsCategory) = SettingsPage(category.t
         SettingsCategory.SOUND -> {
             Choice("Streaming", qualities, now.streaming) { Settings.change(now.copy(streaming = it)) }
             Choice("Downloads", qualities, now.downloading) { Settings.change(now.copy(downloading = it)) }
+            SwitchRow(Icons.Rounded.VolumeDown, "Even loudness", "Turns loud songs down, so you don't have to between songs", now.evenLoudness) { Settings.change(now.copy(evenLoudness = it)) }
         }
         SettingsCategory.MIXING -> {
             Transitions(now)
@@ -178,7 +179,7 @@ private fun AccountSettings() {
 private fun Transitions(now: Settings.Values) {
     Choice("When a song ends", transitions, now.transition) { Settings.change(now.copy(transition = it)) }
     if (now.transition == Transition.MIX) Text(
-        "Mixes like a DJ: matches the tempo, lines up the bars and swaps the bass, or echoes out when two tempos are too far apart. Songs without a clear beat get a crossfade, and albums play as they are. Uses some extra data to listen ahead.",
+        "Mixes like a DJ: matches the tempo, lines up the bars and swaps the bass, or echoes out when two tempos are too far apart. When it isn't sure two songs fit, it does less: a shorter mix, a crossfade, or nothing for songs that end or start softly. Albums play as they are. Uses some extra data to listen ahead.",
         Modifier.padding(horizontal = Space.edge), style = MaterialTheme.typography.bodySmall, color = Night.quiet,
     )
     if (now.transition != Transition.OFF) Column(Modifier.padding(start = Space.edge, end = Space.edge, top = Space.small)) {

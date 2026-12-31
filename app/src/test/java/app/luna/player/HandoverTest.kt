@@ -203,11 +203,25 @@ class HandoverTest {
     fun `an older download is asked about once, before it plays`() {
         val asked = mutableListOf<String>()
         suspend fun ask(id: String) { asked += id; if (id == "old2") throw java.io.IOException("offline") else Loudness.learn(id, 6.0206) }
-        scope.launch { repeat(2) { for (id in listOf("old1", "old2")) Loudness.learnAhead(id, ::ask) } }
+        scope.launch { repeat(2) { for (id in listOf("old1", "old2")) Loudness.learnAhead(id, "a", ::ask) } }
         wait(100)
         assertEquals(listOf("old1", "old2"), asked)
         assertEquals(0.5f, Loudness.gain("old1"), 0.001f)
         assertEquals("it plays as it is", 1f, Loudness.gain("old2"), 0.001f)
+    }
+
+    @Test
+    fun `a song that also comes next doesn't get quieter while it plays`() {
+        val asked = mutableListOf<String>()
+        fun next(id: String, playing: String) {
+            scope.launch { Loudness.learnAhead(id, playing) { asked += it; Loudness.learn(it, 6.0206) } }
+            wait(100)
+        }
+        next("twice", playing = "twice")
+        assertEquals(emptyList<String>(), asked)
+        assertEquals(1f, Loudness.gain("twice"), 0.001f)
+        next("twice", playing = "other") // later, when it can do no harm
+        assertEquals(listOf("twice"), asked)
     }
 
     /** Back to the start for another round. */

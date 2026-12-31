@@ -247,7 +247,7 @@ class PlaybackService : MediaSessionService() {
     private fun learnNextLoudness() {
         if (!player.isPlaying || !player.hasNextMediaItem()) return
         val next = player.getMediaItemAt(player.nextMediaItemIndex).mediaId
-        if (Downloads.isDone(songUri(next)) && hasInternet()) scope.launch { Loudness.learnAhead(next) { YouTube.stream(it, Settings.now.value.streaming) } }
+        if (Downloads.isDone(songUri(next)) && hasInternet()) scope.launch { Loudness.learnAhead(next, player.currentMediaItem?.mediaId) { YouTube.stream(it, Settings.now.value.streaming) } }
     }
 
     private fun fillAfter(last: String) {

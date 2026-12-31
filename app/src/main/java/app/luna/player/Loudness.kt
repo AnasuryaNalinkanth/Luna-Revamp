@@ -35,9 +35,11 @@ object Loudness {
     /**
      * Has [ask] find out about a song that plays from the phone, and was put there before Luna kept this. Once for each
      * song until Luna restarts, and ahead of time, because a song that gets quieter while it plays would be noticed.
+     * So not when it is [playing] too, queued twice or on repeat.
      */
-    suspend fun learnAhead(songId: String, ask: suspend (String) -> Unit) {
+    suspend fun learnAhead(songId: String, playing: String?, ask: suspend (String) -> Unit) {
         val videoId = videoIn(Waves.key(songId))
+        if (playing != null && videoIn(Waves.key(playing)) == videoId) return
         if (!Settings.now.value.evenLoudness || videoId in _known.value || !asked.add(videoId)) return
         try {
             ask(videoId)

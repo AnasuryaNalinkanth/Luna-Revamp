@@ -36,4 +36,17 @@ class TintTest {
         val accent = tintOf(cover(listOf(Color.Red, Color.Red, Color.Blue))).accent
         assertTrue(accent.red > accent.blue * 2)
     }
+
+    @Test
+    fun `Luna's own colours are readable`() {
+        for ((name, ink, behind) in listOf(
+            Triple("play button", Night.moon, Night.purple), Triple("snackbar action", Night.purple, Night.moon),
+            Triple("greeting", Night.moon, Night.dusk), Triple("quiet text", Night.quiet, Night.dusk),
+            Triple("lilac text", Night.lilac, Night.dusk), Triple("lilac on a card", Night.lilac, Night.raised),
+        )) assertTrue(name, contrast(ink, behind) >= 4.5f)
+        for ((name, ink, behind) in listOf(
+            Triple("chosen tab", Night.lilac, Night.deepPurple), Triple("mini player's bar", Night.lilac, Night.deepPurple),
+            Triple("seek bar", nightTint.bar, nightTint.raised), Triple("mix in a wave", Night.dawn, Night.raised),
+        )) assertTrue(name, contrast(ink, behind) >= 3f)
+    }
 }

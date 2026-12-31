@@ -32,7 +32,7 @@ import kotlin.math.roundToInt
 /** The rows on the settings page, in order. A new one needs a line here and its page in [SettingsCategoryScreen]. */
 enum class SettingsCategory(val group: String, val icon: ImageVector, val title: String, val about: String) {
     ACCOUNT("Account", Icons.Rounded.AccountCircle, "YouTube Music", "Sign in and bring your music over"),
-    APPEARANCE("Interface", Icons.Rounded.Palette, "Appearance", "How the mini player looks"),
+    APPEARANCE("Interface", Icons.Rounded.Palette, "Appearance", "Mini player, colours and the mix animation"),
     SOUND("Playback", Icons.Rounded.GraphicEq, "Sound quality", "For streaming and for downloads"),
     MIXING("Playback", Icons.Rounded.Shuffle, "Between songs", "Auto Mix and crossfade"),
     PLAYER("Playback", Icons.Rounded.PlayCircle, "Player", "Broken songs, and playing after you close Luna"),
@@ -66,8 +66,9 @@ fun SettingsCategoryScreen(category: SettingsCategory) = SettingsPage(category.t
             SettingRow(Icons.Rounded.Link, "Open links in Luna", "Add YouTube links in Android's settings. Sharing a link to Luna always works", { Links.openSettings(context) })
         }
         SettingsCategory.APPEARANCE -> {
-            Text("Mini player", Modifier.padding(start = Space.edge, bottom = Space.medium), style = MaterialTheme.typography.titleLarge)
-            MiniStyles(now.miniPlayer) { Settings.change(now.copy(miniPlayer = it)) }
+            Named("Mini player") { MiniStyles(luna.player, now.miniPlayer) { Settings.change(now.copy(miniPlayer = it)) } }
+            Choice("Player colours", colours, now.coverColours) { Settings.change(now.copy(coverColours = it)) }
+            SwitchRow(Icons.Rounded.Grain, "Mix animation", "The old cover drifts off in grains while two songs mix", now.mixAnimation) { Settings.change(now.copy(mixAnimation = it)) }
         }
         SettingsCategory.SOUND -> {
             Choice("Streaming", qualities, now.streaming) { Settings.change(now.copy(streaming = it)) }
@@ -140,6 +141,7 @@ private fun SettingsPage(title: String, content: @Composable ColumnScope.() -> U
 }
 
 private val qualities = mapOf(AudioQuality.LOW to "Save data", AudioQuality.AUTO to "Auto", AudioQuality.HIGH to "Best")
+private val colours = mapOf(true to "Cover", false to "Luna purple")
 private val transitions = mapOf(Transition.OFF to "Off", Transition.CROSSFADE to "Crossfade", Transition.MIX to "Auto Mix")
 
 @Composable
@@ -186,14 +188,18 @@ private fun Transitions(now: Settings.Values) {
     }
 }
 
+/** A setting too wide for a row, under its name. */
 @Composable
-private fun <T> Choice(title: String, names: Map<T, String>, chosen: T, onChoose: (T) -> Unit) {
-    Column(Modifier.padding(horizontal = Space.edge, vertical = Space.medium)) {
-        Text(title, Modifier.padding(bottom = Space.medium), style = MaterialTheme.typography.bodyLarge)
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            names.entries.forEachIndexed { index, (value, name) ->
-                SegmentedButton(value == chosen, { onChoose(value) }, SegmentedButtonDefaults.itemShape(index, names.size)) { Text(name, maxLines = 1) }
-            }
+private fun Named(title: String, setting: @Composable () -> Unit) = Column(Modifier.padding(horizontal = Space.edge, vertical = Space.medium)) {
+    Text(title, Modifier.padding(bottom = Space.medium), style = MaterialTheme.typography.bodyLarge)
+    setting()
+}
+
+@Composable
+private fun <T> Choice(title: String, names: Map<T, String>, chosen: T, onChoose: (T) -> Unit) = Named(title) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        names.entries.forEachIndexed { index, (value, name) ->
+            SegmentedButton(value == chosen, { onChoose(value) }, SegmentedButtonDefaults.itemShape(index, names.size)) { Text(name, maxLines = 1) }
         }
     }
 }

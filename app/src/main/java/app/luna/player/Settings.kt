@@ -28,6 +28,10 @@ object Settings {
         val transition: Transition = Transition.OFF,
         val crossfadeSeconds: Int = 6,
         val miniPlayer: MiniStyle = MiniStyle.CARD,
+        /** Whether the player and albums take their colours from the cover. Otherwise they are Luna's own. */
+        val coverColours: Boolean = true,
+        /** Whether the old cover drifts off as grains while two songs mix. */
+        val mixAnimation: Boolean = true,
         /** Whether [AudioCheck] notes how each change of songs goes. */
         val checkAudio: Boolean = false,
         /** Whether what is typed in Search goes to YouTube before the listener presses search. */

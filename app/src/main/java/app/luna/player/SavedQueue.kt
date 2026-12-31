@@ -2,7 +2,6 @@ package app.luna.player
 
 import android.content.Context
 import android.util.AtomicFile
-import android.util.Log
 import kotlinx.serialization.Serializable
 import java.io.File
 import java.io.FileNotFoundException

@@ -7,10 +7,10 @@ import androidx.media3.session.MediaButtonReceiver
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -19,6 +19,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -26,6 +27,9 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CancellationException
@@ -35,6 +39,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
@@ -57,6 +62,7 @@ class PlaybackService : MediaSessionService() {
     private var justChosen = false
     private var failuresInARow = 0
     private var lastPlayed: String? = null
+    private val current = MutableStateFlow<String?>(null)
 
     /** A song stopped by a lost connection carries on by itself until then. Later, sudden music would be a surprise. */
     private var resumeUntil = 0L
@@ -100,10 +106,21 @@ class PlaybackService : MediaSessionService() {
         }
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                Log.i("LunaPlayer", "On to ${mediaItem?.mediaId}, ${listOf("again", "the last one ended", "skipped to", "chosen or queued").getOrNull(reason)}")
                 justChosen = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
                 if (justChosen) failuresInARow = 0
                 // Next on the lock screen only moves on, and would leave the last song's error up.
                 if (player.playerError != null && player.playWhenReady) player.prepare()
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                val song = player.currentMediaItem?.mediaId
+                if (isPlaying) Log.i("LunaPlayer", "Playing $song from ${player.currentPosition} ms")
+                else Log.i("LunaPlayer", "Stopped $song at ${player.currentPosition} ms, player state ${player.playbackState}, suppressed ${player.playbackSuppressionReason}")
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) Log.i("LunaPlayer", "Paused, ${listOf("asked to", "another app took the sound", "headphones unplugged", "by another device", "the queue ended").getOrNull(reason - 1)}")
             }
 
             private fun onSongHeard() {
@@ -120,6 +137,8 @@ class PlaybackService : MediaSessionService() {
                 val refused = isRefusal(error)
                 val changed = isChanged(error)
                 val noConnection = isConnectionFailure(error) || !hasInternet()
+                val answer = generateSequence<Throwable>(error) { it.cause }.firstNotNullOfOrNull { (it as? HttpDataSource.InvalidResponseCodeException)?.responseCode }
+                Log.w("LunaPlayer", "Failed ${player.currentMediaItem?.mediaId}: ${error.errorCodeName}, answer $answer, refused $refused, changed $changed, no connection $noConnection", error)
                 if (refused) BrokenSongs.clearFailed()
                 else if (!noConnection && !changed) player.currentMediaItem?.let { BrokenSongs.markFailed(it.mediaId, error.cause?.message ?: error.errorCodeName) }
                 failuresInARow++
@@ -139,6 +158,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onEvents(player: Player, events: Player.Events) {
+                current.value = player.currentMediaItem?.mediaId
                 // Both, because playing carries on without a break when one song follows another.
                 if (player.isPlaying && events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) onSongHeard()
                 if (events.containsAny(
@@ -176,6 +196,8 @@ class PlaybackService : MediaSessionService() {
         val openApp = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         setMediaNotificationProvider(DefaultMediaNotificationProvider(this).apply { setSmallIcon(R.drawable.ic_moon) })
         session = MediaSession.Builder(this, player).setSessionActivity(openApp).setCallback(Callback()).build()
+        current.value = player.currentMediaItem?.mediaId
+        scope.launch { likeButton(current).collect { session?.setMediaButtonPreferences(it) } }
     }
 
     private fun saveQueue() {
@@ -209,7 +231,7 @@ class PlaybackService : MediaSessionService() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w("LunaQueue", "No similar songs, using downloads: ${e.message}")
+                Log.w("LunaQueue", "No similar songs, using downloads", e)
                 if (player.currentMediaItem?.mediaId == last && !player.hasNextMediaItem()) addMissing(downloaded())
             }
         }
@@ -232,6 +254,7 @@ class PlaybackService : MediaSessionService() {
             // The listener may have retried, paused or picked something else while similar songs were loading.
             if (player.currentMediaItem?.mediaId != broken || player.playerError == null || !player.playWhenReady) return@launch
             if (!player.hasNextMediaItem()) return@launch
+            Log.i("LunaPlayer", "Skipping $broken, because it won't play")
             player.seekToNextMediaItem()
             player.prepare()
         }
@@ -258,11 +281,28 @@ class PlaybackService : MediaSessionService() {
         val ids = songs.map { it.id }.toSet()
         fun next() = nextDownloaded(queuedIds(), player.currentMediaItemIndex, ids)
         if (next() == null) addMissing(songs)
-        player.seekToDefaultPosition(next() ?: return)
+        val to = next()
+        Log.i("LunaPlayer", if (to == null) "No download to play instead" else "Playing a download instead")
+        player.seekToDefaultPosition(to ?: return)
         player.prepare()
     }
 
-    private class Callback : MediaSession.Callback {
+    internal class Callback : MediaSession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val usual = super.onConnect(session, controller)
+            if (!controller.isTrusted && !session.isMediaNotificationController(controller)) return usual
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+                .setAvailableSessionCommands(usual.availableSessionCommands.buildUpon().add(LIKE).build())
+                .setAvailablePlayerCommands(usual.availablePlayerCommands).build()
+        }
+
+        override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
+            if (customCommand.customAction != LIKE.customAction) return super.onCustomCommand(session, controller, customCommand, args)
+            val song = session.player.currentMediaItem?.toSong() ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))
+            Library.setLiked(song, Library.liked.value.none { it.id == song.id })
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
         /** Songs arrive from the screen without their address, so it is put back from the ID. */
         override fun onAddMediaItems(
             mediaSession: MediaSession,

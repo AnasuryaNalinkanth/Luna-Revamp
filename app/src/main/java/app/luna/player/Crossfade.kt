@@ -3,7 +3,6 @@ package app.luna.player
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
-import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem

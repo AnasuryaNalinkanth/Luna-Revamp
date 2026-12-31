@@ -1,7 +1,6 @@
 package app.luna.player
 
 import android.net.ConnectivityManager
-import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -175,7 +174,7 @@ fun PlaylistScreen(id: Long) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w("LunaMix", "No tempo for ${song.id}: ${e.message}")
+                Log.w("LunaMix", "No tempo for ${song.id}", e)
             }
         }
     }

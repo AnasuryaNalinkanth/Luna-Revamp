@@ -40,13 +40,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) // Luna is always dark, whatever the phone is set to
         enableEdgeToEdge(bars, bars)
-        if (savedInstanceState == null) Downloads.resume(this)
+        if (savedInstanceState == null) {
+            Downloads.resume(this)
+            Links.take(intent)
+        }
         Updates.onInstallResult(this, intent)
         setContent { LunaTheme { Surface(Modifier.fillMaxSize()) { App() } } }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        Links.take(intent)
         Updates.onInstallResult(this, intent)
     }
 }
@@ -114,6 +118,9 @@ private fun App() {
         }
     }
 
+    val link by Links.waiting.collectAsStateWithLifecycle()
+    LaunchedEffect(link, player) { Links.follow(link ?: return@LaunchedEffect, luna, player ?: return@LaunchedEffect) }
+
     val refusing = YouTube.refusals.askAgainAt.collectAsStateWithLifecycle().value != null
     LaunchedEffect(refusing) {
         if (refusing) messages.showSnackbar("YouTube is refusing songs right now. Your downloads still play.")
@@ -161,6 +168,7 @@ private fun App() {
                         Page.AudioCheck -> AudioCheckScreen()
                         is Page.ChangeOfSongs -> ChangeScreen(page.at)
                         is Page.SettingsPart -> AboveDock { SettingsCategoryScreen(page.part) }
+                        Page.Report -> ReportScreen()
                         Page.SignIn -> AboveDock { SignInScreen() }
                     }
                 } }

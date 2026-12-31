@@ -7,6 +7,7 @@ import androidx.media3.session.MediaButtonReceiver
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -26,6 +27,9 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CancellationException
@@ -35,6 +39,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
@@ -57,6 +62,7 @@ class PlaybackService : MediaSessionService() {
     private var justChosen = false
     private var failuresInARow = 0
     private var lastPlayed: String? = null
+    private val current = MutableStateFlow<String?>(null)
 
     /** A song stopped by a lost connection carries on by itself until then. Later, sudden music would be a surprise. */
     private var resumeUntil = 0L
@@ -152,6 +158,7 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onEvents(player: Player, events: Player.Events) {
+                current.value = player.currentMediaItem?.mediaId
                 // Both, because playing carries on without a break when one song follows another.
                 if (player.isPlaying && events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION)) onSongHeard()
                 if (events.containsAny(
@@ -189,6 +196,8 @@ class PlaybackService : MediaSessionService() {
         val openApp = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         setMediaNotificationProvider(DefaultMediaNotificationProvider(this).apply { setSmallIcon(R.drawable.ic_moon) })
         session = MediaSession.Builder(this, player).setSessionActivity(openApp).setCallback(Callback()).build()
+        current.value = player.currentMediaItem?.mediaId
+        scope.launch { likeButton(current).collect { session?.setMediaButtonPreferences(it) } }
     }
 
     private fun saveQueue() {
@@ -278,7 +287,22 @@ class PlaybackService : MediaSessionService() {
         player.prepare()
     }
 
-    private class Callback : MediaSession.Callback {
+    internal class Callback : MediaSession.Callback {
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val usual = super.onConnect(session, controller)
+            if (!controller.isTrusted && !session.isMediaNotificationController(controller)) return usual
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+                .setAvailableSessionCommands(usual.availableSessionCommands.buildUpon().add(LIKE).build())
+                .setAvailablePlayerCommands(usual.availablePlayerCommands).build()
+        }
+
+        override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
+            if (customCommand.customAction != LIKE.customAction) return super.onCustomCommand(session, controller, customCommand, args)
+            val song = session.player.currentMediaItem?.toSong() ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))
+            Library.setLiked(song, Library.liked.value.none { it.id == song.id })
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
         /** Songs arrive from the screen without their address, so it is put back from the ID. */
         override fun onAddMediaItems(
             mediaSession: MediaSession,

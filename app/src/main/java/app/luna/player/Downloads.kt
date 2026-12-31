@@ -31,6 +31,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -58,6 +60,7 @@ class LunaApp : Application(), SingletonImageLoader.Factory {
         Library.init(this)
         Account.init(this)
         Covers.init(this)
+        Lyrics.init(this)
         Downloads.init(this)
     }
 }
@@ -92,6 +95,12 @@ object Downloads {
 
     fun init(context: Context) {
         scope.launch { covers.filterNotNull().collectLatest { Covers.keep(it) } }
+        scope.launch {
+            ready()
+            combine(songs, BrokenSongs.fixes, Settings.now) { songs, _, now ->
+                songs.values.associate { Waves.key(it.song.id) to it.song.takeIf { _ -> it.state == SongDownload.State.DONE } } to now.lrclib
+            }.distinctUntilChanged().collectLatest { (songs, lrclib) -> Lyrics.keep(songs, lrclib) }
+        }
         val database = StandaloneDatabaseProvider(context)
         cache = SimpleCache(File(context.filesDir, "downloads"), NoOpCacheEvictor(), database)
         streamed = SimpleCache(File(context.cacheDir, "songs"), LeastRecentlyUsedCacheEvictor(STREAMED_BYTES), database)

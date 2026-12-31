@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -78,13 +79,14 @@ internal suspend fun coverBitmap(context: Context, url: String, download: Int, s
 /** The last cover's colours, so the player opens in the ones the mini player already has. Only touched on the main thread. */
 private var latest: Pair<String?, Tint> = null to nightTint
 
-/** The colours for a cover, fading over when it changes. Skipping on cancels the last cover's work, so it can't arrive late and win. */
+/** The colours for a cover, or Luna's own if the listener chose those, fading over when it changes. Skipping on cancels the last cover's work, so it can't arrive late and win. */
 @Composable
 fun rememberTint(url: String?): Tint {
     val context = LocalContext.current
-    var tint by remember { mutableStateOf(if (latest.first == url) latest.second else nightTint) }
-    LaunchedEffect(url) {
-        tint = url?.let { coverTint(context, it) } ?: nightTint
+    val fromCover = Settings.now.collectAsStateWithLifecycle().value.coverColours
+    var tint by remember { mutableStateOf(if (fromCover && latest.first == url) latest.second else nightTint) }
+    LaunchedEffect(url, fromCover) {
+        tint = url?.takeIf { fromCover }?.let { coverTint(context, it) } ?: nightTint
         latest = url to tint
     }
     @Composable

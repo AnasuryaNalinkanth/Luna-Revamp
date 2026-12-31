@@ -1,5 +1,8 @@
 package app.luna.player
 
+import android.content.res.Configuration
+import android.os.Looper
+import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -11,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -35,32 +39,34 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.SimpleBasePlayer
+import androidx.media3.common.util.UnstableApi
 
 /** Lies over the bottom of every page: what is playing, and the tabs. Without a [ui] there are only tabs. */
 @Composable
-fun Dock(ui: PlayerUi?, tab: Int, onTab: (Int) -> Unit, onOpen: () -> Unit, modifier: Modifier) {
-    val chosen = Settings.now.collectAsStateWithLifecycle().value.miniPlayer
+fun Dock(ui: PlayerUi?, tab: Int, onTab: (Int) -> Unit, onOpen: () -> Unit, modifier: Modifier, chosen: MiniStyle = Settings.now.collectAsStateWithLifecycle().value.miniPlayer) {
     val short = LocalConfiguration.current.screenHeightDp < 480
     // The tall ones would cover most of a phone on its side.
     val style = if (short && (chosen == MiniStyle.COVER || chosen == MiniStyle.BIG)) MiniStyle.CARD else chosen
@@ -247,20 +253,18 @@ private fun Ring(ui: PlayerUi, ink: Color, track: Color, modifier: Modifier) {
     })
 }
 
-/** Picks a style from small sketches. The real one, at the bottom of the screen, changes with it. */
+/** Picks a style from the real thing, made smaller. It shows the song that is playing. */
 @Composable
-fun MiniStyles(chosen: MiniStyle, onChoose: (MiniStyle) -> Unit) = Column(Modifier.padding(horizontal = Space.edge), Arrangement.spacedBy(Space.large)) {
-    MiniStyle.entries.chunked(3).forEach { row ->
+fun MiniStyles(playing: PlayerUi?, chosen: MiniStyle, onChoose: (MiniStyle) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(Space.large)) {
+    val ui = playing?.takeIf { it.song != null } ?: remember { PlayerUi(StandIn()) }
+    MiniStyle.entries.chunked(if (LocalConfiguration.current.screenWidthDp < 600) 2 else 3).forEach { row ->
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.medium)) {
             row.forEach { style ->
                 Column(
                     Modifier.weight(1f).clip(RoundedCornerShape(Corner.medium)).selectable(style == chosen, role = Role.RadioButton) { onChoose(style) },
                     Arrangement.spacedBy(Space.small), Alignment.CenterHorizontally,
                 ) {
-                    Box(
-                        Modifier.fillMaxWidth().height(92.dp).clip(RoundedCornerShape(Corner.medium)).background(Night.deepPurple)
-                            .border(2.dp, if (style == chosen) Night.moon else Color.Transparent, RoundedCornerShape(Corner.medium)).drawBehind { sketch(style) },
-                    )
+                    Preview(ui, style, Modifier.border(2.dp, if (style == chosen) Night.moon else Night.deepPurple, RoundedCornerShape(Corner.medium)))
                     Text(style.title, Modifier.padding(bottom = Space.tiny), color = if (style == chosen) Night.moon else Night.quiet, style = MaterialTheme.typography.labelLarge)
                 }
             }
@@ -268,20 +272,25 @@ fun MiniStyles(chosen: MiniStyle, onChoose: (MiniStyle) -> Unit) = Column(Modifi
     }
 }
 
-private fun DrawScope.sketch(style: MiniStyle) {
-    val unit = 1.dp.toPx()
-    val wide = size.width / unit
-    fun box(x: Float, y: Float, w: Float, h: Float, corner: Float, color: Color) =
-        drawRoundRect(color, Offset(x * unit, y * unit), Size(w * unit, h * unit), CornerRadius(corner * unit))
-    fun tabs(from: Float, y: Float) = repeat(3) { box(from + (wide - from) * (it + 0.5f) / 3 - 7, y, 14f, 7f, 3.5f, if (it == 0) Night.lilac else Night.quiet.copy(alpha = 0.5f)) }
-    fun names(x: Float, y: Float) { box(x, y, 24f, 4f, 2f, Night.moon); box(x, y + 7, 15f, 3f, 1.5f, Night.quiet) }
-    if (style != MiniStyle.BAR) { if (style == MiniStyle.PANEL) box(0f, 34f, wide, 70f, 12f, Night.raised); tabs(0f, 76f) }
-    when (style) {
-        MiniStyle.CARD -> { box(8f, 42f, wide - 16, 26f, 7f, Night.purple); box(13f, 47f, 16f, 16f, 4f, Night.moon); names(34f, 49f); drawCircle(Night.moon, 6.5f * unit, Offset((wide - 20) * unit, 55 * unit), style = Stroke(2 * unit)) }
-        MiniStyle.PANEL -> { box(12f, 42f, 20f, 20f, 5f, Night.moon); names(38f, 47f); box(wide - 30, 43f, 18f, 18f, 5f, Night.purple); box(12f, 68f, wide - 24, 2f, 1f, Night.quiet) }
-        MiniStyle.SLIM -> { box(8f, 48f, wide - 16, 20f, 10f, Night.purple); box(12f, 51f, 14f, 14f, 7f, Night.moon); names(31f, 51f) }
-        MiniStyle.COVER -> { box(8f, 32f, wide - 16, 36f, 9f, Night.lilac); box(15f, 40f, 28f, 5f, 2.5f, Night.sky); box(wide - 31, 37f, 16f, 16f, 5f, Night.moon); box(15f, 60f, wide - 30, 2f, 1f, Night.sky) }
-        MiniStyle.BAR -> { box(8f, 60f, wide - 16, 24f, 12f, Night.raised); box(12f, 63f, 18f, 18f, 9f, Night.moon); repeat(3) { box(38 + (wide - 50) * (it + 0.5f) / 3 - 6, 69f, 12f, 6f, 3f, if (it == 0) Night.lilac else Night.quiet.copy(alpha = 0.5f)) } }
-        MiniStyle.BIG -> { box(8f, 22f, wide - 16, 46f, 10f, Night.raised); box(14f, 28f, 34f, 34f, 7f, Night.moon); names(54f, 30f); box(54f, 48f, 13f, 13f, 4f, Night.purple) }
+/** The bottom of a narrow phone, to look at only. */
+@Composable
+private fun Preview(ui: PlayerUi, style: MiniStyle, modifier: Modifier) = BoxWithConstraints(
+    modifier.fillMaxWidth().clip(RoundedCornerShape(Corner.medium)).background(Night.sky).clearAndSetSemantics {}
+        .focusProperties { onEnter = { cancelFocusChange() } }.focusGroup().consumeWindowInsets(WindowInsets.navigationBars.union(WindowInsets.displayCutout)),
+) {
+    val phone = Configuration(LocalConfiguration.current).apply { screenWidthDp = 300; screenHeightDp = 640 }
+    CompositionLocalProvider(
+        LocalConfiguration provides phone, LocalDensity provides Density(LocalDensity.current.density * (maxWidth / phone.screenWidthDp.dp)),
+        LocalFlight provides remember { CoverFlight(false) }, // the player opens from the real one
+    ) {
+        Box(Modifier.fillMaxWidth().height(248.dp), Alignment.BottomCenter) { Dock(ui, 0, {}, {}, Modifier, style) }
     }
+    Box(Modifier.matchParentSize().pointerInput(Unit) {}) // no taps through to its buttons
+}
+
+/** Paused in a song without a name, for when nothing plays. */
+@OptIn(UnstableApi::class)
+private class StandIn : SimpleBasePlayer(Looper.getMainLooper()) {
+    override fun getState(): State = State.Builder().setPlaybackState(STATE_READY).setContentPositionMs(80_000)
+        .setPlaylist(listOf(MediaItemData.Builder("").setMediaItem(Song("", "Song", "Artist").toMediaItem()).setDurationUs(200_000_000).build())).build()
 }

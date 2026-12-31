@@ -31,12 +31,15 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 
 class LunaApp : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext) = ImageLoader.Builder(context).components { add(Covers.Kept) }.build()
@@ -44,12 +47,14 @@ class LunaApp : Application(), SingletonImageLoader.Factory {
     /** Before everything else, or it would miss the crashes that keep Luna from opening. */
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
+        Log.init(this)
         Crashes.watch(this)
     }
 
     override fun onCreate() {
         super.onCreate()
         Settings.init(this)
+        Loudness.init(this)
         Waves.init(this)
         MixClips.init(this)
         AudioCheck.init(this)
@@ -58,7 +63,9 @@ class LunaApp : Application(), SingletonImageLoader.Factory {
         Library.init(this)
         Account.init(this)
         Covers.init(this)
+        Lyrics.init(this)
         Downloads.init(this)
+        if (Build.VERSION.SDK_INT >= 30) thread { Crashes.askAndroid(this) }
     }
 }
 
@@ -92,6 +99,13 @@ object Downloads {
 
     fun init(context: Context) {
         scope.launch { covers.filterNotNull().collectLatest { Covers.keep(it) } }
+        scope.launch {
+            ready()
+            // Not LRCLIB, which is only told about songs whose lyrics the listener opens.
+            combine(songs, BrokenSongs.fixes) { songs, _ ->
+                songs.values.associate { Waves.key(it.song.id) to it.song.takeIf { _ -> it.state == SongDownload.State.DONE } }
+            }.distinctUntilChanged().collectLatest { Lyrics.keep(it, lrclib = false) }
+        }
         val database = StandaloneDatabaseProvider(context)
         cache = SimpleCache(File(context.filesDir, "downloads"), NoOpCacheEvictor(), database)
         streamed = SimpleCache(File(context.cacheDir, "songs"), LeastRecentlyUsedCacheEvictor(STREAMED_BYTES), database)
@@ -99,7 +113,10 @@ object Downloads {
         manager.maxParallelDownloads = 2
         manager.addListener(object : DownloadManager.Listener {
             override fun onInitialized(downloadManager: DownloadManager) = refresh()
-            override fun onDownloadChanged(downloadManager: DownloadManager, download: Download, finalException: Exception?) = refresh()
+            override fun onDownloadChanged(downloadManager: DownloadManager, download: Download, finalException: Exception?) {
+                if (finalException != null) Log.w("LunaDownloads", "Could not download ${download.request.id}", finalException)
+                refresh()
+            }
             override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) = refresh()
         })
         refresh()

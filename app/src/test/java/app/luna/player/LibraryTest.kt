@@ -152,7 +152,7 @@ class LibraryTest {
             "rename" to { Library.renamePlaylist(id("P"), "Q") },
             "add" to { Library.addToPlaylist(id("Q"), c) },
             "move" to { Library.moveInPlaylist(id("Q"), "c", 0) },
-            "mix" to { Library.setMix(id("Q"), PlaylistMix(true).with(a, b, Handover(custom = mix))) },
+            "mix" to { Library.changeMix(id("Q")) { it.copy(on = true).with(a, b, Handover(custom = mix)) } },
             "a song played under a new title" to { Library.played(a.copy(title = "A, remastered")) },
             "import" to { Library.import(Found(listOf(b), listOf(album.copy(id = "e")), listOf(FoundPlaylist("s", "Copied", listOf(b, c))))) },
             "take out" to { Library.removeFromPlaylist(id("Q"), "a") },
@@ -170,6 +170,20 @@ class LibraryTest {
             open() // reads everything
             assertEquals(name, shown(), after)
         }
+    }
+
+    @Test
+    fun `two changes to a mix right after each other are both kept`() {
+        open()
+        Library.createPlaylist("P", listOf(a, b, c))
+        settle()
+        val id = Library.playlists.value.first().id
+        // Neither has seen the other, like the editor and the player.
+        Library.changeMix(id) { it.with(a, b, Handover(Handover.Style.FADE)) }
+        Library.changeMix(id) { it.with(b, c, Handover(Handover.Style.NONE)) }
+        settle()
+        val mix = Library.playlists.value.first().mix
+        assertEquals(Handover.Style.FADE to Handover.Style.NONE, mix.between(a, b).style to mix.between(b, c).style)
     }
 
     @Test

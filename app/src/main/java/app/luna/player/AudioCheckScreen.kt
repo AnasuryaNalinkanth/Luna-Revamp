@@ -2,7 +2,6 @@ package app.luna.player
 
 import android.content.Intent
 import android.text.format.DateUtils
-import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -96,7 +95,7 @@ fun ChangeScreen(at: Long) = Column(Modifier.fillMaxSize()) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("LunaMix", "Could not check a change of songs: ${e.message}")
+            Log.w("LunaMix", "Could not check a change of songs", e)
             failure = e
         }
     }
@@ -167,7 +166,7 @@ private fun Result(checked: Checked) {
 private const val CLOSE_MS = 1000.0
 
 private val Piece.Source.title get() = when (this) { Piece.Source.OLD -> "First song"; Piece.Source.MIX -> "Mix"; Piece.Source.NEW -> "Next song" }
-private val Piece.Source?.colour get() = when (this) { Piece.Source.OLD -> Night.moon; Piece.Source.MIX -> Night.purple; Piece.Source.NEW -> Night.lilac; null -> Night.quiet }
+private val Piece.Source?.colour get() = when (this) { Piece.Source.OLD -> Night.moon; Piece.Source.MIX -> Night.dawn; Piece.Source.NEW -> Night.lilac; null -> Night.quiet }
 
 @Composable
 private fun Caption(text: String) = Text(text, Modifier.padding(horizontal = Space.edge).padding(top = Space.large, bottom = Space.small), Night.quiet, style = MaterialTheme.typography.bodySmall)

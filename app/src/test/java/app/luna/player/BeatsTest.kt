@@ -55,8 +55,8 @@ class BeatsTest {
     /** A stretch at 120 BPM whose first beat is [firstMs] in, with a kick on half beat [kick] of its bar and something softer on every beat. */
     private fun heard(firstMs: Double, kick: Int, loud: Double = 1.0) = Stretch(
         Beats(500.0, firstMs, 1.0),
-        DoubleArray(8) { if ((it - kick) % 2 == 0) loud else 0.1 },
-        DoubleArray(8) { if (it == kick) loud else 0.0 },
+        DoubleArray(24) { if ((it - 3 * kick) % 6 == 0) loud else 0.1 },
+        DoubleArray(24) { if (it == 3 * kick) loud else 0.0 },
     )
 
     @Test
@@ -71,7 +71,7 @@ class BeatsTest {
     /** Real songs as heard, one bpm/firstMs for every 15 s. Live bands, so their tempo moves. */
     private fun trusted(heard: String) = heard.split(' ').mapIndexed { i, it ->
         val (bpm, first) = it.split('/').map(String::toDouble)
-        Stretch(Beats(60_000 / bpm, first - i * 15_000, 2.0), DoubleArray(8) { if (it % 2 == 0) 2.0 else 0.1 }, DoubleArray(8))
+        Stretch(Beats(60_000 / bpm, first - i * 15_000, 2.0), DoubleArray(24) { if (it % 6 == 0) 2.0 else 0.1 }, DoubleArray(24))
     }.let { settle(it, 15_000.0) }.mapIndexedNotNull { i, it -> i.takeIf { _ -> it.strength >= STEADY } }
 
     @Test
@@ -112,8 +112,67 @@ class BeatsTest {
         val firsts = listOf(0.0, 90.0, 200.0, 40.0, 130.0, 20.0)
         settle(firsts.map { heard(it, 0) }, 15_000.0).forEach { assertEquals(0.0, it.strength, 0.0) }
         // As loud between the beats as on them, so either could be the beat.
-        val even = Stretch(Beats(500.0, 0.0, 2.0), DoubleArray(8) { 1.0 }, DoubleArray(8))
+        val even = Stretch(Beats(500.0, 0.0, 2.0), DoubleArray(24) { if (it % 3 == 0) 1.0 else 0.1 }, DoubleArray(24))
         settle(List(6) { even }, 15_000.0).forEach { assertEquals(0.0, it.strength, 0.0) }
+    }
+
+    /** Drums as loud as [beat] says on each equal part of a beat, from 250 ms on. With a [snare], that plays on every other beat instead of the kick. A quiet hat is on every part. */
+    private fun pattern(bpm: Double, vararg beat: Double, snare: Boolean = true): FloatArray {
+        val random = java.util.Random(3)
+        val sound = FloatArray(rate * 80)
+        for (part in 0 until ((80 - 0.25) * bpm / 60 * beat.size).toInt()) {
+            val at = ((0.25 + part * 60 / bpm / beat.size) * rate).toInt()
+            val loud = beat[part % beat.size]
+            for (i in 0 until minOf(3000, sound.size - at)) {
+                val turn = 2 * PI * i / rate
+                val drum = if (snare && part % (2 * beat.size) == beat.size) 0.4 * sin(190 * turn) + 0.35 * random.nextGaussian() else sin(65 * turn)
+                sound[at + i] += (loud * exp(-i / 770.0) * drum + 0.08 * exp(-i / 165.0) * random.nextGaussian()).toFloat()
+            }
+        }
+        return sound
+    }
+
+    /** How far these beats are from the ones of [pattern] around 40 seconds, in beats. */
+    private fun Beats.off(bpm: Double) = ((firstMs + ((40_000 - firstMs) / periodMs).toInt() * periodMs - 250) * bpm / 60_000).let { abs(it - Math.rint(it)) }
+
+    private val rolling = listOf(doubleArrayOf(0.6, 0.0, 0.6), doubleArrayOf(0.4, 0.0, 0.7)) // the drum before the beat is as loud as the one on it, or louder
+
+    @Test
+    fun rollingDrumsKeepTheirBeat() {
+        for (bpm in listOf(75.0, 90.0, 100.0, 125.0, 130.0, 150.0)) for (drums in rolling) {
+            val beats = wave(Sound(pattern(bpm, *drums), rate, 0.0)).beatsAt(40_000.0)
+            assertTrue("$bpm ${drums.toList()} $beats", beats.strength >= STEADY && abs(beats.bpm - bpm) < 1 && beats.off(bpm) < 0.05)
+        }
+    }
+
+    /** These drums heard in the whole song at once, with a model that says bars start [lateMs] after they do. */
+    private fun settled(bpm: Double, sound: FloatArray, lateMs: Double?) = List(5) { findBeats(sound.copyOf(rate * 30), rate)!! }.let { heard ->
+        val bar = 240_000 / bpm
+        // The stretches are the same sound, so they are whole bars apart.
+        settle(heard, 8 * bar) { _ -> lateMs?.let { FloatArray(3 * Hearing.BAR_FRAMES) { frame -> if (abs((frame * Hearing.BAR_FRAME_MS - 250 - it + bar / 2).mod(bar) - bar / 2) < 15) 4f else -8f } } }.first()
+    }
+
+    @Test
+    fun rollingDrumsWithoutASnareNeedTheModel() {
+        for (bpm in listOf(90.0, 125.0, 130.0)) for (drums in rolling) {
+            val sound = pattern(bpm, *drums, snare = false)
+            assertTrue("could be either at $bpm", wave(Sound(sound, rate, 0.0)).bars.none { it.strength >= STEADY })
+            val beats = settled(bpm, sound, 0.0)
+            assertTrue("$bpm $beats", beats.strength >= STEADY && beats.off(bpm) < 0.05)
+        }
+    }
+
+    @Test
+    fun straightDrumsNeverMoveByAThird() {
+        val straight = listOf(doubleArrayOf(0.6, 0.3), doubleArrayOf(0.6, 0.0, 0.0, 0.5), doubleArrayOf(0.6, 0.5, 0.0, 0.0), doubleArrayOf(0.6, 0.2, 0.4, 0.2))
+        for (bpm in listOf(90.0, 125.0, 140.0)) for (drums in straight) for (snare in listOf(true, false)) {
+            val sound = pattern(bpm, *drums, snare = snare)
+            val usual = findBeats(sound.copyOf(rate * 30), rate)!!.beats
+            for (late in listOf(null, 20_000 / bpm, -20_000 / bpm)) {
+                val halves = (settled(bpm, sound, late).firstMs - usual.firstMs) * 2 / usual.periodMs
+                assertEquals("$bpm ${drums.toList()} $snare $late", Math.rint(halves), halves, 0.01)
+            }
+        }
     }
 
     @Test

@@ -5,7 +5,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
-import android.util.Log
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
+import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +37,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.UUID
 
 /** Finds new versions on GitHub, downloads them, checks them, and hands them to Android to install. */
 object Updates {
@@ -131,7 +132,9 @@ object Updates {
                 apk.inputStream().use { it.copyTo(out) }
                 session.fsync(out)
             }
-            val result = Intent(context, MainActivity::class.java).setAction(INSTALL_RESULT)
+            val secret = UUID.randomUUID().toString()
+            secrets(context).edit { putString(SECRET, secret) }
+            val result = Intent(context, MainActivity::class.java).setAction(INSTALL_RESULT).putExtra(SECRET, secret)
             session.commit(PendingIntent.getActivity(context, 1, result, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE).intentSender)
         }
         apk.delete()
@@ -139,6 +142,9 @@ object Updates {
 
     fun onInstallResult(activity: Activity, intent: Intent) {
         if (intent.action != INSTALL_RESULT) return
+        // Any app can send this, and the answer holds a screen to open. Only Android knows what Luna gave it.
+        val secret = secrets(activity).getString(SECRET, null)
+        if (secret == null || intent.getStringExtra(SECRET) != secret) return
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION ->
                 IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)?.let(activity::startActivity)
@@ -148,6 +154,9 @@ object Updates {
         intent.action = null // handled, so turning the phone does not ask again
     }
 
+    private fun secrets(context: Context) = context.getSharedPreferences("install", Context.MODE_PRIVATE)
+
+    private const val SECRET = "secret"
     private const val INSTALL_RESULT = "app.luna.player.INSTALL_RESULT"
 }
 
@@ -173,7 +182,7 @@ fun UpdateOffer() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.i("LunaUpdates", "No update check: ${e.message}")
+            Log.i("LunaUpdates", "No update check", e)
         }
     }
     when (val now = state) {

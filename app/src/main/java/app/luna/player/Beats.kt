@@ -23,8 +23,8 @@ private const val BASS = 14 // about 150 Hz at a rate of 11025
 
 /**
  * What one stretch of a song says about its beat. [all] and [bass] are how suddenly the sound and its bass get louder on
- * each half beat of a bar, counted from the first of [beats]. One stretch can't tell a drum on the beat from a hat between
- * two, or where a bar starts, so [settle] adds up what they all say.
+ * each sixth of a beat through a bar, counted from the first of [beats]. One stretch can't tell a drum on the beat from a
+ * hat between two, or where a bar starts, so [settle] adds up what they all say.
  */
 class Stretch(val beats: Beats, val all: DoubleArray, val bass: DoubleArray)
 
@@ -87,14 +87,17 @@ internal fun findBeats(sudden: Hits, near: Double? = null): Stretch? {
     // Which half beat is the real one goes by all sounds alike, since a bassline often plays between the beats.
     val even = FloatArray(bass.size) { bass[it] + rest[it] }
     val usual = sqrt(even.sumOf { it.toDouble() * it } / even.size)
-    fun halves(of: FloatArray) = DoubleArray(HALVES) { half ->
-        generateSequence(best.second + half * best.first / 2) { it + HALVES * best.first / 2 }.takeWhile { it < of.size - 1 }
+    fun steps(of: FloatArray) = DoubleArray(STEPS) { step ->
+        generateSequence(best.second + step * best.first / BEAT) { it + STEPS * best.first / BEAT }.takeWhile { it < of.size - 1 }
             .map { of[it.toInt()] * (1 - it % 1) + of[it.toInt() + 1] * (it % 1) }.average() / usual
     }
-    return Stretch(Beats(period, first, best.third / spread), halves(even), halves(bass))
+    return Stretch(Beats(period, first, best.third / spread), steps(even), steps(bass))
 }
 
-private const val HALVES = 8 // half beats in a bar
+private const val BEAT = 6 // steps in a beat, so that there is one on every half and every third of it
+private const val HALF = BEAT / 2
+private const val THIRD = BEAT / 3
+internal const val STEPS = 4 * BEAT // in a bar
 private const val ENOUGH = 4 // stretches, so at least two that share no sound
 
 /**
@@ -103,8 +106,9 @@ private const val ENOUGH = 4 // stretches, so at least two that share no sound
  * one another, the beat is real, even if it is soft. In a song with such a beat one stretch less will do, if it is a
  * strong one, because a band loses the beat for a moment at a break. The rest get a strength of 0.
  *
- * [barStarts] says how likely a bar starts at each moment of a stretch, see [Hearing.barStarts]. It only picks the first
- * beat of the bar. Where the beats are stays up to the drums, which are more exact.
+ * [barStarts] says how likely a bar starts at each moment of a stretch, see [Hearing.barStarts]. It picks the first beat
+ * of the bar, and which drum is the beat when they divide it in three, see [third]. Where exactly the beats are stays up
+ * to the drums, which are more exact.
  */
 fun settle(heard: List<Stretch>, stepMs: Double, barStarts: (Int) -> FloatArray? = { null }): List<Beats> {
     val firsts = heard.mapIndexed { i, it -> i * stepMs + it.beats.firstMs }
@@ -124,9 +128,9 @@ fun settle(heard: List<Stretch>, stepMs: Double, barStarts: (Int) -> FloatArray?
         while (from + at.size < heard.size && off(from + at.size - 1) < 0.16) at += at.last() + apart[from + at.size - 1].roundToInt()
         val run = from until from + at.size
         from = run.last + 1
-        fun together(of: (Stretch) -> DoubleArray) = DoubleArray(HALVES) { half -> run.sumOf { of(heard[it])[(half - at[it - run.first]).mod(HALVES)] } / run.count() }
+        fun together(of: (Stretch) -> DoubleArray) = DoubleArray(STEPS) { step -> run.sumOf { of(heard[it])[(step - HALF * at[it - run.first]).mod(STEPS)] } / run.count() }
         val all = together { it.all }
-        val (on, off) = listOf(0, 1).map { half -> (half until HALVES step 2).map { all[it] }.average() }
+        val (on, off) = listOf(0, HALF).map { all.onBeats(it).average() }
         val strength = maxOf(on, off)
         // A beat no stronger than what falls between two could be either, and half a beat out sounds worse than a plain fade.
         if (abs(on - off) <= 0.2) continue
@@ -134,13 +138,16 @@ fun settle(heard: List<Stretch>, stepMs: Double, barStarts: (Int) -> FloatArray?
         if (!enough && (run.count() < ENOUGH - 1 || strength < 1 || (run.first until run.last).any { off(it) > 0.08 })) continue
         val asked = run.filter { (it - run.first) % ((run.count() + ASKED - 1) / ASKED) == 0 }.mapNotNull { i -> barStarts(i)?.let { i to it } }
         // Without that, most music has its kick drum on the first beat of a bar and a snare, without bass, on the second.
-        val first = if (asked.isEmpty()) together { it.bass } else DoubleArray(HALVES) { half ->
-            asked.sumOf { (i, starts) -> heard[i].beats.at((half - at[i - run.first]).mod(HALVES), starts) }
+        val bass = together { it.bass }
+        val first = if (asked.isEmpty()) bass else DoubleArray(STEPS) { step ->
+            asked.sumOf { (i, starts) -> heard[i].beats.at((step - HALF * at[i - run.first]).mod(STEPS), starts) } / asked.size
         }
-        val bar = ((if (on >= off) 0 else 1) until HALVES step 2).maxBy { first[it] }
+        val loudest = if (on >= off) 0 else HALF
+        val beat = loudest + (third(all, bass, first.takeIf { asked.isNotEmpty() }, loudest) ?: continue)
+        val bar = (0 until 4).map { (beat + it * BEAT).mod(STEPS) }.maxBy { first[it] }
         for (i in run) {
             val period = heard[i].beats.periodMs
-            val beats = Beats(period, firsts[i] + (bar - at[i - run.first]).mod(HALVES) * period / 2, strength)
+            val beats = Beats(period, firsts[i] + (bar - HALF * at[i - run.first]).mod(STEPS) * period / BEAT, strength)
             if (enough) settled[i] = beats else short[i] = beats
         }
     }
@@ -150,9 +157,44 @@ fun settle(heard: List<Stretch>, stepMs: Double, barStarts: (Int) -> FloatArray?
 
 private const val ASKED = 4 // stretches at most, evenly spread. More of them didn't find more bars
 
-/** How likely bars start on this [half] beat of them, going by the best moment within 60 ms of each. */
-private fun Beats.at(half: Int, starts: FloatArray): Double =
-    generateSequence(firstMs + half * periodMs / 2) { it + HALVES * periodMs / 2 }.map { ((it - HEARD_LATE_MS) / Hearing.BAR_FRAME_MS).roundToInt() }
+/** One of these for each beat of a bar, when the first is [from]. */
+private fun DoubleArray.onBeats(from: Int) = (0 until 4).map { this[(from + it * BEAT).mod(STEPS)] }
+
+/**
+ * How many steps after the [loudest] drum the beat really is. Rolling drums divide a beat in three, and often hit just
+ * before it as loudly as on it, so that hit can seem to be the beat. Straight drums don't, and always get 0. Null when it
+ * could be either: a third of a beat out sounds worse than a plain fade.
+ */
+private fun third(all: DoubleArray, bass: DoubleArray, starts: DoubleArray?, loudest: Int): Int? {
+    val drums = (0 until BEAT).map { all.onBeats(loudest + it).average() }
+    val (after, before) = drums[THIRD] to drums[2 * THIRD]
+    // A straight drum a quarter from the beat falls between two steps, so it sounds as much on the wrong one.
+    val between = listOf(1, HALF, BEAT - 1).maxOf { drums[it] }.coerceAtLeast(0.0)
+    val played = listOf(0, THIRD, -THIRD).filter { drums[it.mod(BEAT)] - between >= drums[0] * THREES }
+    if (played.size < 2) return 0
+    fun clearest(margin: Double, score: (Int) -> Double): Int? {
+        val (best, next) = played.map { it to score(it) }.sortedByDescending { it.second }
+        return best.first.takeIf { best.second - next.second >= margin }
+    }
+    return starts?.let { clearest(SURE) { third -> it.onBeats(loudest + third).max() } }
+        // On the beat a kick drum, all bass, and a snare, with little, take turns. What leads up to it is the same drum each time.
+        ?: clearest(BACKBEAT) { third ->
+            fun turns(loud: List<Double>) = (loud[0] - loud[1] + loud[2] - loud[3]) / 2
+            val low = turns(bass.onBeats(loudest + third))
+            val high = turns(all.onBeats(loudest + third)) - low
+            if (low * high < 0) minOf(abs(low), abs(high)) else 0.0
+        }
+        // With only two of the three played, the short gap leads up to the beat. This way round it already does.
+        ?: 0.takeIf { after < before / 2 }
+}
+
+private const val THREES = 0.3 // of the beat's own loudness
+private const val SURE = 3.0 // in log odds
+private const val BACKBEAT = 0.15
+
+/** How likely bars start on this [step] of them, going by the best moment within 60 ms of each. */
+private fun Beats.at(step: Int, starts: FloatArray): Double =
+    generateSequence(firstMs + step * periodMs / BEAT) { it + STEPS * periodMs / BEAT }.map { ((it - HEARD_LATE_MS) / Hearing.BAR_FRAME_MS).roundToInt() }
         .takeWhile { it < starts.size }.map { at -> (at - 3..at + 3).maxOf { starts.getOrElse(it) { Float.NaN } }.toDouble() }.filterNot { it.isNaN() }.average()
 
 private const val HEARD_LATE_MS = 20 // how much later than the model [findBeats] puts a beat

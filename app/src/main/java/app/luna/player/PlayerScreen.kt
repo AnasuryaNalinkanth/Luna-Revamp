@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,7 +73,9 @@ fun PlayerScreen(ui: PlayerUi, onClose: () -> Unit) {
     val flight = LocalFlight.current
     DisposableEffect(flight) { onDispose { flight.pulled = 0f } }
     val tint = rememberTint(song.artwork)
+    var lyricsOpen by rememberSaveable { mutableStateOf(false) }
     BackHandler(onBack = onClose)
+    BackHandler(lyricsOpen) { lyricsOpen = false }
 
     Box(
         Modifier.fillMaxSize().slidesUp(flight).background(tint.sky).draggable(
@@ -81,15 +85,19 @@ fun PlayerScreen(ui: PlayerUi, onClose: () -> Unit) {
     ) {
         BoxWithConstraints {
             val sideways = maxWidth > maxHeight
+            val lyrics = Modifier.statusBarsPadding().padding(top = TOP_BUTTONS)
+            val small = lyricsOpen && maxHeight < 700.dp // leaves room for more than a line or two
             if (sideways) {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    PlayerCover(ui, tint.sky, Modifier.weight(1f).zIndex(1f))
-                    Column(Modifier.weight(1f).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Right)).navigationBarsPadding()) { Controls(ui, song, tint, true) { queueOpen = true } }
+                    if (lyricsOpen) LyricsView(ui, song, tint, Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Left)).then(lyrics).navigationBarsPadding())
+                    else PlayerCover(ui, tint.sky, Modifier.weight(1f).zIndex(1f))
+                    Column(Modifier.weight(1f).windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Right)).navigationBarsPadding()) { Controls(ui, song, tint, true, lyricsOpen, { lyricsOpen = it }) { queueOpen = true } }
                 }
             } else {
                 Column(Modifier.navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    PlayerCover(ui, tint.sky, Modifier.weight(1f).zIndex(1f))
-                    Controls(ui, song, tint, false) { queueOpen = true }
+                    if (lyricsOpen) LyricsView(ui, song, tint, Modifier.weight(1f).fillMaxWidth().then(lyrics))
+                    else PlayerCover(ui, tint.sky, Modifier.weight(1f).zIndex(1f))
+                    Controls(ui, song, tint, small, lyricsOpen, { lyricsOpen = it }) { queueOpen = true }
                 }
             }
             // On its side, the right half belongs to the controls.
@@ -114,7 +122,7 @@ fun PlayerScreen(ui: PlayerUi, onClose: () -> Unit) {
 
 /** Everything under the cover, or beside it when the phone is on its side. [compact] fits it into a small phone's width. */
 @Composable
-private fun Controls(ui: PlayerUi, song: Song, tint: Tint, compact: Boolean, onQueue: () -> Unit) {
+private fun Controls(ui: PlayerUi, song: Song, tint: Tint, compact: Boolean, lyricsOpen: Boolean, onLyrics: (Boolean) -> Unit, onQueue: () -> Unit) {
     val luna = LocalLuna.current
     Column(Modifier.widthIn(max = 560.dp)) {
         Row(Modifier.padding(start = Space.edge, end = Space.small), verticalAlignment = Alignment.CenterVertically) {
@@ -141,7 +149,17 @@ private fun Controls(ui: PlayerUi, song: Song, tint: Tint, compact: Boolean, onQ
             )
         }
     }
-    UpNext(ui, tint, compact, onQueue)
+    val height = if (compact) 60.dp else 68.dp
+    Row(
+        Modifier.padding(start = Space.edge, end = Space.edge, top = if (compact) Space.medium else Space.section, bottom = if (compact) Space.small else Space.medium).widthIn(max = 560.dp).fillMaxWidth().height(height),
+        Arrangement.spacedBy(Space.small),
+    ) {
+        UpNext(ui, tint, compact, Modifier.weight(1f).fillMaxHeight(), onQueue)
+        Box(
+            Modifier.size(height).clip(CircleShape).background(if (lyricsOpen) tint.moon else tint.raised).toggleable(lyricsOpen, role = Role.Switch, onValueChange = onLyrics).semantics { contentDescription = "Lyrics" },
+            Alignment.Center,
+        ) { Icon(Icons.Rounded.Lyrics, null, tint = if (lyricsOpen) tint.sky else tint.moon) }
+    }
 }
 
 /** Dark enough for white icons to show on any cover. */
@@ -149,15 +167,14 @@ private fun Modifier.glass() = clip(CircleShape).background(Color(0x80100820))
 
 /** The next song, and the way into the queue. */
 @Composable
-private fun UpNext(ui: PlayerUi, tint: Tint, compact: Boolean, onOpen: () -> Unit) {
+private fun UpNext(ui: PlayerUi, tint: Tint, compact: Boolean, modifier: Modifier, onOpen: () -> Unit) {
     val next = when (ui.repeat) {
         Player.REPEAT_MODE_ONE -> ui.song
         Player.REPEAT_MODE_ALL -> ui.queue.getOrNull(ui.index + 1) ?: ui.queue.firstOrNull()
         else -> ui.queue.getOrNull(ui.index + 1)
     }
     Row(
-        Modifier.padding(start = Space.edge, end = Space.edge, top = if (compact) Space.medium else Space.section, bottom = if (compact) Space.small else Space.medium).widthIn(max = 560.dp).fillMaxWidth().height(if (compact) 60.dp else 68.dp).clip(CircleShape)
-            .background(tint.raised).clickable(onClickLabel = "Open queue", onClick = onOpen).padding(start = Space.small, end = Space.wide),
+        modifier.clip(CircleShape).background(tint.raised).clickable(onClickLabel = "Open queue", onClick = onOpen).padding(start = Space.small, end = Space.wide),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (next != null) Cover(next.artwork, if (compact) 44.dp else 52.dp, shape = CircleShape)
@@ -168,6 +185,9 @@ private fun UpNext(ui: PlayerUi, tint: Tint, compact: Boolean, onOpen: () -> Uni
         Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = tint.moon)
     }
 }
+
+/** The row of buttons over the top of the player, 48 high with 8 above and below. */
+private val TOP_BUTTONS = 64.dp
 
 /** How far down, in pixels, the player must be pulled to close. */
 private const val CLOSE_AFTER = 300f
@@ -251,23 +271,26 @@ private fun LikeButton(song: Song, tint: Tint) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SleepButton() {
-    val end by SleepTimer.endsAt.collectAsStateWithLifecycle()
+    val stop by SleepTimer.stop.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf(false) }
     val context = LocalContext.current
     Row(
-        Modifier.glass().clickable(role = Role.Button) { open = true }.defaultMinSize(48.dp, 48.dp).padding(horizontal = Space.medium),
+        Modifier.glass().clickable(onClickLabel = if (stop != null) "Turn off" else null, role = Role.Button) { if (stop != null) SleepTimer.stop.value = null else open = true }.defaultMinSize(48.dp, 48.dp).padding(horizontal = Space.medium),
         Arrangement.Center, Alignment.CenterVertically,
     ) {
         Icon(Icons.Rounded.Bedtime, "Sleep timer", tint = Color.White)
-        end?.let { Text("Until " + DateFormat.getTimeFormat(context).format(it), Modifier.padding(start = Space.small), Color.White, style = MaterialTheme.typography.labelLarge) }
+        stop?.let {
+            Text(if (it is SleepTimer.At) "Until " + DateFormat.getTimeFormat(context).format(it.clockMs) else "Until this song ends", Modifier.padding(horizontal = Space.small), Color.White, style = MaterialTheme.typography.labelLarge)
+            Icon(Icons.Rounded.Close, null, Modifier.size(18.dp), Color.White)
+        }
     }
     if (open) ModalBottomSheet({ open = false }, containerColor = Night.card) {
-        Text("Stop the music in", Modifier.padding(start = Space.edge, bottom = Space.small), style = MaterialTheme.typography.titleLarge)
+        Text("Stop the music", Modifier.padding(start = Space.edge, bottom = Space.small), style = MaterialTheme.typography.titleLarge)
         Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+            ActionRow(Icons.Rounded.MusicNote, "At the end of this song") { SleepTimer.stop.value = SleepTimer.SongEnd; open = false }
             listOf(15, 30, 45, 60, 90).forEach { minutes ->
-                ActionRow(Icons.Rounded.Bedtime, "$minutes minutes") { SleepTimer.endsAt.value = System.currentTimeMillis() + minutes * 60_000L; open = false }
+                ActionRow(Icons.Rounded.Bedtime, "In $minutes minutes") { SleepTimer.stop.value = SleepTimer.At(System.currentTimeMillis() + minutes * 60_000L); open = false }
             }
-            if (end != null) ActionRow(Icons.Rounded.Close, "Turn off") { SleepTimer.endsAt.value = null; open = false }
         }
     }
 }
@@ -309,7 +332,7 @@ private fun SeekBar(ui: PlayerUi, tint: Tint, modifier: Modifier) {
             track = {
                 Canvas(Modifier.fillMaxWidth().height(thick).clip(CircleShape).background(tint.raised)) {
                     // Starts outside the bar, so its round end is whole even in the first seconds.
-                    drawRoundRect(tint.accent, Offset(-size.height, 0f), Size(size.height + size.width * it.value, size.height), CornerRadius(size.height / 2))
+                    drawRoundRect(tint.bar, Offset(-size.height, 0f), Size(size.height + size.width * it.value, size.height), CornerRadius(size.height / 2))
                     if (light != null) lightAt(light.value)
                 }
             },

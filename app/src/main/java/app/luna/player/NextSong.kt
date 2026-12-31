@@ -2,7 +2,6 @@ package app.luna.player
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import kotlinx.coroutines.CancellationException
@@ -48,7 +47,7 @@ class NextSong(context: Context, private val player: Player, private val scope: 
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.w("LunaMix", "Could not hear whether $id fits: ${e.message}")
+                    Log.w("LunaMix", "Could not hear whether $id fits", e)
                     0
                 }
             }
@@ -59,7 +58,7 @@ class NextSong(context: Context, private val player: Player, private val scope: 
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("LunaMix", "Could not choose the next song: ${e.message}")
+            Log.w("LunaMix", "Could not choose the next song", e)
         }
     }
 

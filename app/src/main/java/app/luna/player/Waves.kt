@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import android.os.SystemClock
-import android.util.Log
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -36,7 +35,9 @@ class Wave(val lengthMs: Long, val startMs: Double, val endMs: Double, val bass:
     fun beatsAt(ms: Double): Beats = bars[(ms / SPOT_MS).roundToInt().coerceIn(bars.indices)]
 
     /** Whether someone sings for a good part of this time. Best at about 7 seconds: it then hears 9 of 10 singers, and one where there is none in 1 of 17. */
-    fun sings(fromMs: Double, toMs: Double) = ((fromMs / VOICE_MS).roundToInt() until (toMs / VOICE_MS).roundToInt()).map { voice.getOrElse(it) { 0 } }.average() > 10
+    fun sings(fromMs: Double, toMs: Double) = voiceLevel(fromMs, toMs) > 10
+
+    internal fun voiceLevel(fromMs: Double, toMs: Double) = ((fromMs / VOICE_MS).roundToInt() until (toMs / VOICE_MS).roundToInt()).map { voice.getOrElse(it) { 0 } }.average()
 
     companion object {
         const val COLUMN_MS = 25
@@ -85,7 +86,7 @@ internal fun wave(sound: Sound, hearing: Hearing? = null): Wave {
     val starts = HashMap<Int, FloatArray?>()
     fun near(bpm: Double) = settle(stretches.onAllCores { index, part ->
         first[index]?.takeIf { abs(it.beats.bpm / bpm - 1) < 0.03 } ?: findBeats(part, bpm)
-            ?: Stretch(Beats(60_000 / bpm, 0.0, 0.0), DoubleArray(8), DoubleArray(8))
+            ?: Stretch(Beats(60_000 / bpm, 0.0, 0.0), DoubleArray(STEPS), DoubleArray(STEPS))
     }, stepMs) { i -> starts.getOrPut(i) { hearing?.barStarts(sound, i * stepMs) } }
     fun List<Beats>.steady() = count { it.strength >= STEADY }
     // Dotted rhythms can sound like a beat at two thirds or one and a half times the real speed. The stretches don't agree then, so see if they do at those.
@@ -121,7 +122,7 @@ private class Box<T>(val value: T) // Java's streams do not take nulls
 
 /** Listens to whole songs, one at a time. Everything here can be made again, so it lives in the cache. */
 object Waves {
-    private const val VERSION = 9 // raise it when the analysis changes, so songs are listened to again. Up to 2, a lost connection could cut one short
+    private const val VERSION = 10 // raise it when the analysis changes, so songs are listened to again. Up to 2, a lost connection could cut one short
     private const val PARTS = 4
     private const val START_MS = 76_000L // just enough stretches for a beat to be trusted
     private const val LONGEST_MS = 12 * 60_000L

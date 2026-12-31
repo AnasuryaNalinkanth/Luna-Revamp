@@ -47,6 +47,12 @@ data class PlaylistMix(val on: Boolean = false, val pairs: Map<String, Handover>
 
     fun with(old: Song, new: Song, handover: Handover) = copy(pairs = pairs + (versions(old, new) to handover))
 
+    /** Whether the mix from [a] into [b] is over in time for the one from [b] into [c]. Without that, the second is never played. */
+    fun leavesRoom(a: Song, b: Song, c: Song): Boolean {
+        fun made(old: Song, new: Song) = between(old, new).takeIf { it.style == Handover.Style.CUSTOM }?.custom
+        return (made(a, b) ?: return true).leavesRoomFor(made(b, c) ?: return true)
+    }
+
     /** The same mixes, with those kept by song only moved to the versions that play now. */
     fun byVersion() = copy(pairs = pairs.mapKeys { (songs, _) -> songs.split('>').joinToString(">") { Waves.key(it) } })
 
@@ -87,15 +93,15 @@ data class Handover(val style: Style = Style.AUTO, val seconds: Int = 6, val cus
 
 /** Sits between two songs of a playlist that has its mix on. */
 @Composable
-fun HandoverRow(handover: Handover, modifier: Modifier = Modifier, onClick: () -> Unit) =
+fun HandoverRow(handover: Handover, tooSoon: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) =
     Row(
         modifier.fillMaxWidth().clickable(onClickLabel = "Change transition", role = Role.Button, onClick = onClick).padding(horizontal = Space.edge, vertical = Space.medium),
         Arrangement.spacedBy(Space.medium), Alignment.CenterVertically,
     ) {
         Icon(Icons.Rounded.Tune, null, Modifier.width(ROW_COVER), Night.lilac) // under the covers, so the text starts where the titles do
         Text(
-            handover.style.title + if (handover.style.timed) ", ${handover.seconds} seconds" else if (handover.style == Handover.Style.CUSTOM) ", ${handover.custom?.bars} bars" else "",
-            style = MaterialTheme.typography.bodySmall, color = Night.lilac,
+            handover.style.title + (if (handover.style.timed) ", ${handover.seconds} seconds" else if (handover.style == Handover.Style.CUSTOM) ", ${handover.custom?.bars} bars" else "") + if (tooSoon) ". Starts too soon after the last mix" else "",
+            style = MaterialTheme.typography.bodySmall, color = if (tooSoon) Night.warning else Night.lilac,
         )
     }
 

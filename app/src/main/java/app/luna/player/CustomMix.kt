@@ -36,6 +36,12 @@ data class CustomMix(
     /** How long the clip goes on after the mix. A short mix, or one the new song enters late, leaves too little time to load that song and line it up. */
     val tailMs get() = maxOf(AROUND_MS, 2 * MEET_MS - (lengthMs + minOf(inMs, 0.0)))
 
+    /** The last moment of the old song at which the clip can still take over. */
+    val latestMs get() = startsMs + MEET_MS - 2000
+
+    /** Whether [next], out of the song this one goes into, can still start once this one is over. */
+    fun leavesRoomFor(next: CustomMix) = inMs + lengthMs + tailMs <= next.latestMs
+
     /** How loud each song is, from 0 to 1, for progress through the mix from 0 to 1. */
     enum class Volume(val title: String, val old: (Float) -> Float, val new: (Float) -> Float) {
         FADE("Fade", ::fadeOut, ::fadeIn),
@@ -87,9 +93,9 @@ data class CustomMix(
         val LENGTHS = listOf(2, 4, 8, 16)
 
         /** What to start from: the old song's last bars over the new one's first. Null when a song is too short. */
-        fun first(old: Wave, new: Wave): CustomMix? {
+        fun first(old: Wave, new: Wave, most: Int = 8): CustomMix? {
             val (speed, beatMs) = match(old.beatsAt(old.endMs), new.beatsAt(new.startMs))
-            val mix = CustomMix(0.0, 0.0, beatMs, speed).run { copy(bars = LENGTHS.lastOrNull { it <= 8 && copy(bars = it).fits(old, new) } ?: return null) }
+            val mix = CustomMix(0.0, 0.0, beatMs, speed).run { copy(bars = LENGTHS.lastOrNull { it <= most && copy(bars = it).fits(old, new) } ?: return null) }
             val out = old.beatsAt(old.endMs).run { firstMs + floor((old.endMs - mix.lengthMs * speed - firstMs) / periodMs / 4) * periodMs * 4 }
             val into = new.beatsAt(new.startMs).run { firstMs + ceil((new.startMs - firstMs) / periodMs / 4) * periodMs * 4 }
             return mix.copy(outMs = out, inMs = into).fitted(old, new).with(Preset.BLEND)
@@ -145,6 +151,17 @@ fun CustomMix.fitted(old: Wave, new: Wave, beats: Pair<Int, Int> = beats(old, ne
         outMs = out.onBar(outMs, beats.first, AROUND_MS, lastOut(mix)),
         inMs = into.onBar(inMs + mix.entryMs, beats.second, minOf(0.0, mix.entryMs - mix.lengthMs / 2), lastIn(mix) + mix.entryMs) - mix.entryMs,
     )
+}
+
+/**
+ * This mix with one of the songs moved by [beats], for when Luna guessed its bars wrong. Null when the song has no room
+ * for that, because the nearest place that fits would then be up to three beats the other way.
+ */
+fun CustomMix.movedByBeats(old: Wave, new: Wave, oldSong: Boolean, beats: Int): CustomMix? {
+    val by = beats * (if (oldSong) outBeats(old) else inBeats(new)).periodMs
+    val wanted = if (oldSong) copy(outMs = outMs + by) else copy(inMs = inMs + by)
+    val mix = wanted.fitted(old, new, wanted.beats(old, new))
+    return mix.takeIf { maxOf(abs(it.outMs - wanted.outMs), abs(it.inMs - wanted.inMs)) < abs(by) / 2 }
 }
 
 /** Songs were heard up to this much too early before version 8 of [Waves], with a little room for error. */

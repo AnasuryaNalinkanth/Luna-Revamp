@@ -2,7 +2,6 @@ package app.luna.player
 
 import android.content.Context
 import android.os.Build
-import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import kotlinx.coroutines.Dispatchers
@@ -57,7 +56,7 @@ object AudioCheck {
                 File(folder, "${change.at}").writeText(lunaJson.encodeToString(change))
                 folder.listFiles().orEmpty().sortedByDescending { it.name }.drop(KEEP).forEach { it.delete() }
             } catch (e: java.io.IOException) {
-                Log.w("LunaMix", "Could not keep a change of songs: ${e.message}")
+                Log.w("LunaMix", "Could not keep a change of songs", e)
             }
         }
         changes.value++
@@ -289,7 +288,8 @@ internal fun joins(change: Change): List<Finding> {
     /** How far the player that takes over is ahead, and where the change of players is. */
     fun join(name: String, new: Boolean, toHelper: Boolean, ahead: (Moment) -> Double): Finding? {
         fun coming(it: Moment) = if (toHelper) it.helperVolume else it.mainVolume
-        val at = (1..all.lastIndex).firstOrNull { all[it].new == new && all[it - 1].new == new && all[it].helper >= 0 && coming(all[it]) >= 0.5f && coming(all[it - 1]) < 0.5f } ?: return null
+        val half = all.filter { it.new == new }.maxOfOrNull(::coming)?.div(2)?.takeIf { it > 0 } ?: return null // a loud song never plays at full volume
+        val at = (1..all.lastIndex).firstOrNull { all[it].new == new && all[it - 1].new == new && all[it].helper >= 0 && coming(all[it]) >= half && coming(all[it - 1]) < half } ?: return null
         val off = all.subList(0, at + 1).takeLastWhile { it.new == new && it.main >= 0 && it.helper >= 0 && all[at].ms - it.ms < 150 }.ifEmpty { return null }.map(ahead).average()
         if (abs(off) <= JOIN_CLOSE_MS) return null
         val length = abs(off).roundToInt()

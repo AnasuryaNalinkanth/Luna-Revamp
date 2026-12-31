@@ -101,23 +101,35 @@ fun MixEditorScreen(page: Page.MixEditor) {
         }
         songs == null -> Column { BackBar(); Message(Icons.Rounded.GraphicEq, "Too long to mix here", "Songs over 12 minutes can't be mixed by hand yet.") }
         start == null -> Column { BackBar(); Message(Icons.Rounded.GraphicEq, "Too short to mix here", "One of these songs is too short for even two bars.") }
-        else -> Editor(page, songs.first, songs.second, start, saved.style == Handover.Style.CUSTOM) { mix ->
+        else -> Editor(page, songs.first, songs.second, start, saved.style == Handover.Style.CUSTOM, { playlist.clash(page, it) }) { mix ->
             val seconds = (mix.lengthMs / 1000).roundToInt().coerceIn(1, 12)
-            Library.setMix(playlist.id, playlist.mix.with(page.old, page.new, Handover(Handover.Style.CUSTOM, seconds, mix, aligned = true)))
+            Library.changeMix(playlist.id) { it.with(page.old, page.new, Handover(Handover.Style.CUSTOM, seconds, mix, aligned = true)) }
             luna.back()
         }
     }
 }
 
+/** What to know when a mix the listener made for the song before or after leaves too little room for this one. That one is never moved for it. */
+private fun Playlist.clash(page: Page.MixEditor, draft: CustomMix): String? {
+    val at = songs.indices.find { songs[it].id == page.old.id && songs.getOrNull(it + 1)?.id == page.new.id } ?: return null
+    val now = mix.with(page.old, page.new, Handover(Handover.Style.CUSTOM, custom = draft))
+    val (before, after) = songs.getOrNull(at - 1) to songs.getOrNull(at + 2)
+    return when {
+        before != null && !now.leavesRoom(before, page.old, page.new) -> "This starts too soon after the mix into ${page.old.title}, so it would be left out. Start it later in ${page.old.title}."
+        after != null && !now.leavesRoom(page.old, page.new, after) -> "This ends too close to the next mix, out of ${page.new.title}, so that one would be left out. Make this one shorter, or start ${page.new.title} earlier."
+        else -> null
+    }
+}
+
 @OptIn(UnstableApi::class)
 @Composable
-private fun Editor(page: Page.MixEditor, old: Wave, new: Wave, start: CustomMix, inUse: Boolean, onSave: (CustomMix) -> Unit) {
+private fun Editor(page: Page.MixEditor, old: Wave, new: Wave, start: CustomMix, inUse: Boolean, clash: (CustomMix) -> String?, onSave: (CustomMix) -> Unit) {
     val luna = LocalLuna.current
     val context = LocalContext.current
     var draft by rememberSaveable { mutableStateOf(lunaJson.encodeToString(start)) }
     val mix = remember(draft) { lunaJson.decodeFromString<CustomMix>(draft) }
     /** Every change keeps both songs on the same beat of their bars, except for moving one by beats. */
-    fun change(to: CustomMix, beats: Pair<Int, Int> = mix.beats(old, new)) { draft = lunaJson.encodeToString(to.fitted(old, new, beats)) }
+    fun change(to: CustomMix) { draft = lunaJson.encodeToString(to.fitted(old, new, mix.beats(old, new))) }
     val auto = remember(old, new) { suggested(old, new) }
     val changed = mix != start
     var leaving by remember { mutableStateOf(false) }
@@ -172,7 +184,7 @@ private fun Editor(page: Page.MixEditor, old: Wave, new: Wave, start: CustomMix,
     BackHandler(picked != null) { picked = null }
     val songs: @Composable ColumnScope.() -> Unit = {
         val playhead = rememberPlayhead(preview, playing, ready?.leadMs ?: AROUND_MS)
-        MixedSong(page.old, mix.outMs, mix.outBeats(old)) { mix.copy(outMs = mix.outMs + it).run { change(this, beats(old, new)) } }
+        MixedSong(page.old, mix.outMs, { mix.movedByBeats(old, new, true, it) }) { draft = lunaJson.encodeToString(it) }
         Box {
             Column(Modifier.drawBehind { mixArea(mix) }) {
                 Lane(page.old, old, mix, mix.outMs, mix.speed, true, picked, { mix.copy(outMs = it).fitted(old, new, mix.beats(old, new)).outMs }) { change(mix.copy(outMs = it)) }
@@ -185,7 +197,7 @@ private fun Editor(page: Page.MixEditor, old: Wave, new: Wave, start: CustomMix,
         }
         // off grid: half of the length button's height, so it sits on the edge of the mix
         Lengths(mix, CustomMix.LENGTHS.filter { mix.copy(bars = it).fits(old, new) }, Modifier.align(Alignment.CenterHorizontally).offset(y = (-24).dp)) { change(mix.copy(bars = it)) }
-        MixedSong(page.new, mix.inMs, mix.inBeats(new), Modifier.offset(y = (-24).dp)) { mix.copy(inMs = mix.inMs + it).run { change(this, beats(old, new)) } } // off grid: closes the gap the button left
+        MixedSong(page.new, mix.inMs, { mix.movedByBeats(old, new, false, it) }, Modifier.offset(y = (-24).dp)) { draft = lunaJson.encodeToString(it) } // off grid: closes the gap the button left
     }
     val choices: @Composable () -> Unit = {
         when (picked) {
@@ -198,7 +210,8 @@ private fun Editor(page: Page.MixEditor, old: Wave, new: Wave, start: CustomMix,
                     CustomMix.Preset.entries.forEach { Choice(it.title, it == mix.preset) { change(mix.with(it)) } }
                 }
                 val about = mix.preset?.about ?: "Your own settings."
-                Text(mix.warning(old, new) ?: if (changed) about else "$about Drag either song to move it by bars.", Modifier.padding(horizontal = Space.edge, vertical = Space.small), Night.quiet, style = MaterialTheme.typography.bodySmall)
+                val clash = clash(mix)
+                Text(clash ?: mix.warning(old, new) ?: if (changed) about else "$about Drag either song to move it by bars.", Modifier.padding(horizontal = Space.edge, vertical = Space.small), if (clash != null) Night.warning else Night.quiet, style = MaterialTheme.typography.bodySmall)
                 Part.entries.forEach { PartRow(it, it.chosen(mix)) { picked = it } }
             }
         }
@@ -371,16 +384,17 @@ private fun DrawScope.line(part: Part, mix: CustomMix, old: Boolean): Path? {
 
 /** A song in the mix and where the mix starts in it. The arrows move it by single beats, for when Luna guessed the bars wrong. */
 @Composable
-private fun MixedSong(song: Song, at: Double, beats: Beats, modifier: Modifier = Modifier, onMove: (Double) -> Unit) =
+private fun MixedSong(song: Song, at: Double, moved: (Int) -> CustomMix?, modifier: Modifier = Modifier, onMove: (CustomMix) -> Unit) =
     Row(modifier.padding(start = Space.edge, end = Space.small).padding(vertical = Space.small), verticalAlignment = Alignment.CenterVertically) {
         Cover(song.artwork, 48.dp)
         Column(Modifier.weight(1f).padding(horizontal = Space.medium)) {
             Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
             Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Night.quiet)
         }
-        IconAction(Icons.Rounded.ChevronLeft, "Start ${song.title} a beat earlier", { onMove(-beats.periodMs) })
+        val (earlier, later) = moved(-1) to moved(1)
+        IconAction(Icons.Rounded.ChevronLeft, "Start ${song.title} a beat earlier", { earlier?.let(onMove) }, enabled = earlier != null)
         Text(clock(at), Modifier.widthIn(min = 32.dp), Night.quiet, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
-        IconAction(Icons.Rounded.ChevronRight, "Start ${song.title} a beat later", { onMove(beats.periodMs) })
+        IconAction(Icons.Rounded.ChevronRight, "Start ${song.title} a beat later", { later?.let(onMove) }, enabled = later != null)
     }
 
 /** How long the mix is, on the edge of it. */

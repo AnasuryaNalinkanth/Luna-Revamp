@@ -70,18 +70,19 @@ fun isMixing(ui: PlayerUi): Boolean {
     return mixing
 }
 
-/** The current song's cover, which slides the way you skip. While a song is mixed in, the old cover drifts off as grains instead. */
+/** The current song's cover, which slides the way you skip. While a song is mixed in, the old cover drifts off as grains instead, unless the listener turned that off. */
 @Composable
 fun MixingCover(ui: PlayerUi, width: Dp, height: Dp, modifier: Modifier) {
     val context = LocalContext.current
     val (across, down) = with(LocalDensity.current) { width.toPx() to height.toPx() }
     val pixels = maxOf(across, down).roundToInt()
     val grain = with(LocalDensity.current) { 4.5.dp.toPx() }
-    val mix = rememberMix(ui)?.takeIf { ValueAnimator.areAnimatorsEnabled() }
+    val animated = Settings.now.collectAsStateWithLifecycle().value.mixAnimation && ValueAnimator.areAnimatorsEnabled()
+    val mix = rememberMix(ui)?.takeIf { animated }
 
     // Loads the next cover early, so a mix doesn't start with loading it.
     val next = ui.queue.getOrNull(ui.index + 1)?.artwork
-    LaunchedEffect(next, pixels) { if (next != null) coverBitmap(context, next, pixels, pixels, onChip = true) }
+    LaunchedEffect(next, pixels, animated) { if (next != null && animated) coverBitmap(context, next, pixels, pixels, onChip = true) }
 
     // Out here, because everything inside SkipSwipe is made again when the queue moves on during the mix.
     var progress by remember(mix) { mutableFloatStateOf(mix?.progress() ?: 0f) }

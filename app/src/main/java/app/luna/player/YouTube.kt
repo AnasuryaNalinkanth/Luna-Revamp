@@ -1,6 +1,5 @@
 package app.luna.player
 
-import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
@@ -29,16 +28,19 @@ import com.metrolist.innertubex.pages.albumPage
 import com.metrolist.innertubex.pages.artistPage
 import com.metrolist.innertubex.pages.browsePage
 import com.metrolist.innertubex.pages.home
+import com.metrolist.innertubex.pages.lyrics
 import com.metrolist.innertubex.pages.moreItems
 import com.metrolist.innertubex.pages.moreSections
 import com.metrolist.innertubex.pages.playlistPage
 import com.metrolist.innertubex.pages.searchPage
+import com.metrolist.innertubex.pages.syncedLyrics
 import com.metrolist.innertubex.pages.watchQueue
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -58,8 +60,9 @@ object YouTube {
     private val http = HttpClient(OkHttp)
     /** The library prepares its own anonymous client this way, but expects the app to do it for a signed-in one. */
     private val accountHttp by lazy { http.config { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } } }
-    // Messages only: event details can hold signed links.
-    private val logger = InnerTubeLogger { if (it.level >= InnerTubeLogLevel.WARN) Log.w("LunaYouTube", "${it.tag}: ${it.message}") }
+    // Messages only: event details can hold signed links. They name the kind of request, never what was asked. Only after "): " can
+    // one repeat what a page of YouTube's said, so that is left out.
+    private val logger = InnerTubeLogger { if (it.level >= InnerTubeLogLevel.WARN) Log.w("LunaYouTube", "${it.tag}: ${it.message.substringBefore("): ")}") }
 
     /** One anonymous visitor in YouTube's eyes, used only for streaming. */
     private class Session {
@@ -86,6 +89,34 @@ object YouTube {
     /** YouTube Music's own radio for a song. */
     suspend fun similarSongs(videoId: String): List<Song> =
         tube.watchQueue(videoId = videoId, playlistId = "RDAMVM$videoId").items.items.map { it.toSong() }
+
+    /** Title, artist and cover of a song that only its ID is known of. Null when there is none, and a newer ID when YouTube Music replaced it. */
+    suspend fun song(videoId: String): Song? = tube.watchQueue(videoId = videoId).run {
+        items.items.find { it.id == videoId } ?: currentIndex?.let(items.items::getOrNull)
+    }?.toSong()
+
+    /** The album whose songs are in [list], a playlist YouTube Music makes for every album. */
+    suspend fun albumOf(list: String): String? =
+        tube.playlistPage(list, false)?.items?.items?.firstNotNullOfOrNull { (it as? SongItem)?.album?.id }
+
+    /** Null when YouTube Music has none for exactly this video. */
+    suspend fun lyrics(videoId: String): SongLyrics? {
+        val watch = tube.watchQueue(videoId = videoId)
+        val page = watch.lyricsBrowseId ?: return if (watch.items.items.isEmpty()) throw NoAnswer() else null
+        var failed: Exception? = null
+        val timed = try {
+            tube.syncedLyrics(page)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isConnectionFailure(e)) throw e
+            failed = e
+            null // they come from another client than the plain ones, which may still answer
+        }
+        return timed?.let { timedLyrics(it.lines.map { line -> SongLyrics.Line(line.startMillis, line.text) }, SongLyrics.Source.YOUTUBE) }
+            ?: tube.lyrics(page)?.let { plainLyrics(it.text, SongLyrics.Source.YOUTUBE) }
+            ?: failed?.let { throw it } // half an answer doesn't mean that there are none
+    }
 
     /** What YouTube Music thinks is being typed. */
     suspend fun suggestions(typed: String): List<String> =
@@ -199,6 +230,7 @@ object YouTube {
         val stream = try {
             extract(videoId, quality)
         } catch (e: Exception) {
+            if (e is StreamResolveException) Log.w("LunaYouTube", "no stream for $videoId: ${e.reason} ${e.diagnostics?.attempts.orEmpty().map { "${it.clientName} ${it.outcome}" }}")
             rejected.remove(videoId) // start fresh next time, or a song could stay blocked until Luna restarts
             if (!needsAccount(e) || !refusals.refused(videoId)) throw e
             renew(used) // in case it is only this visitor
@@ -206,6 +238,7 @@ object YouTube {
         }
         refusals.answered()
         Log.i("LunaYouTube", "stream from ${stream.clientName} ${stream.codecs} ${stream.bitrate} in ${(System.nanoTime() - started) / 1_000_000} ms")
+        stream.loudnessDb?.let { Loudness.learn(videoId, it) }
         streams[videoId to quality] = stream
         return stream
     }

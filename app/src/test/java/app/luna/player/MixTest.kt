@@ -75,11 +75,10 @@ class MixTest {
         val plain = autoMix(song(120.0), song(120.0))!!
         // One of them singing is fine, and moves nothing.
         assertEquals(plain, autoMix(song(120.0, sung = { true }), song(120.0)))
-        // The old song is sung to its end, and the new one from 14 seconds in, so the mix has to be over by then.
-        val new = song(120.0, sung = { it > 14 })
-        val mix = autoMix(song(120.0, sung = { true }), new)!!
-        assertEquals(CustomMix.Preset.BLEND, mix.preset)
-        assertTrue("ends at ${mix.inMs + mix.lengthMs}", !new.sings(mix.inMs + mix.lengthMs / 2, mix.inMs + mix.lengthMs))
+        // The old song is sung to its end, so it stops where the singing starts in the new one, seven bars in.
+        val mix = autoMix(song(120.0, sung = { true }), song(120.0, sung = { it > 14 }))!!
+        assertEquals(CustomMix.Preset.ECHO, mix.preset)
+        assertEquals(7.0, (mix.inMs + mix.entryMs - 250) / 2000, 0.01)
         // Nowhere to go, so the old song stops first.
         assertEquals(CustomMix.Preset.ECHO, autoMix(song(120.0, sung = { true }), song(120.0, sung = { true }))!!.preset)
     }
@@ -90,9 +89,70 @@ class MixTest {
         val (old, new) = song(120.0) to song(120.0)
         assertEquals(CustomMix.Preset.BLEND, autoMix(old, new, 175_000.0)!!.preset)
         assertTrue(autoMix(old, new, 175_000.0)!!.outMs >= 175_000)
-        val cut = autoMix(old, new, 186_000.0)!!
+        val short = autoMix(old, new, 186_000.0)!!
+        assertEquals(CustomMix.Preset.BLEND to 4, short.preset to short.bars)
+        assertTrue(short.outMs >= 186_000)
+        val cut = autoMix(old, new, 192_000.0)!!
         assertEquals(CustomMix.Preset.ECHO, cut.preset)
-        assertTrue(cut.outMs >= 186_000)
+        assertTrue(cut.outMs >= 192_000)
         assertNull(autoMix(old, new, 196_000.0))
+    }
+
+    /** The bar of the new song that has taken over halfway. */
+    private fun CustomMix.takesOver(bpm: Double) = (inMs + lengthMs / 2 - 250) / (240_000 / bpm)
+
+    @Test
+    fun theNewSongTakesOverWhereItsSingingStarts() {
+        // Eight bars at 130 BPM are 14.8 seconds. Drums start alone, and the bigger change in loudness is at bar 2.
+        val new = song(130.0, loud = { if (it < 2) 60 else 80 }, sung = { it > 15 })
+        val mix = autoMix(song(136.0), new)!!
+        assertEquals(CustomMix.Preset.BLEND to 4, mix.preset to mix.bars)
+        assertEquals(8.0, mix.takesOver(130.0), 0.01)
+    }
+
+    @Test
+    fun singingIsNeverLeftOut() {
+        // A big change at bar 14, but there has been singing since bar 6.
+        val new = song(120.0, loud = { if (it < 14) 35 else 90 }, bass = { if (it < 14) 0 else 90 }, sung = { it > 12.3 })
+        assertTrue(autoMix(song(120.0), new)!!.run { inMs <= 14_250 })
+        // The singer is there from the start.
+        val sung = song(120.0, loud = { if (it < 8) 60 else 90 }, sung = { true })
+        assertTrue("${autoMix(song(120.0), sung)!!.inMs}", autoMix(song(120.0), sung)!!.inMs <= 2250)
+    }
+
+    @Test
+    fun aQuietBeginningIsMostlyKept() {
+        // Loud enough to count as music, with a big change after 28 seconds.
+        val new = song(120.0, bass = { if (it < 14) 0 else 90 }, loud = { if (it < 14) 35 else 90 })
+        assertTrue(autoMix(song(120.0), new)!!.inMs <= 10_250)
+    }
+
+    @Test
+    fun noMoreThanTenQuietSecondsAreLeftOut() {
+        val rate = 11000
+        val sound = FloatArray(rate * 120) { if (it / rate in 20 until 100) 0.5f else if (it / rate in 5 until 115) 0.02f else 0f }
+        assertEquals(15_000.0 to 105_000.0, loudPart(Sound(sound, rate, 0.0)))
+    }
+
+    @Test
+    fun doubtMakesTheMixShorterAndThenACut() {
+        fun Wave.inKey(key: Int) = Wave(lengthMs, startMs, endMs, bass, middle, treble, bars, key, voice)
+        fun bars(old: Wave, new: Wave) = autoMix(old, new)!!.let { if (it.preset == CustomMix.Preset.ECHO) 0 else it.bars }
+        assertEquals(8, bars(song(120.0).inKey(1), song(120.0).inKey(3)))
+        assertEquals("keys that clash", 4, bars(song(120.0).inKey(1), song(120.0).inKey(7)))
+        assertEquals("a faint beat", 4, bars(song(120.0), song(120.0, strength = 1.0)))
+        assertEquals("both", 0, bars(song(120.0).inKey(1), song(120.0, strength = 1.0).inKey(7)))
+        assertEquals("two faint beats", 0, bars(song(120.0, strength = 1.0), song(120.0, strength = 1.0)))
+    }
+
+    @Test
+    fun songsThatEndSoftlyAreLeftWhole() {
+        val plain = autoPlan(song(120.0), song(120.0, strength = 0.0))
+        assertTrue(plain.mix == null && !plain.whole)
+        val soft = autoPlan(song(120.0, loud = { if (it < 94) 80 else 10 }, bass = { if (it < 94) 80 else 10 }), song(120.0, strength = 0.0))
+        assertTrue(soft.whole)
+        assertEquals("to the last sound", 198_000.0, soft.endMs, 1.0)
+        assertTrue(autoPlan(song(120.0), song(120.0, strength = 0.0, loud = { if (it < 6) 10 else 80 }, bass = { if (it < 6) 10 else 80 })).whole)
+        assertTrue("two voices", autoPlan(song(120.0, sung = { true }), song(120.0, strength = 0.0, sung = { true })).whole)
     }
 }

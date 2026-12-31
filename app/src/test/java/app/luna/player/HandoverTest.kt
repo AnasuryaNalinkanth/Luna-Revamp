@@ -199,6 +199,17 @@ class HandoverTest {
         assertEquals(1f, main.volume, 0.001f)
     }
 
+    @Test
+    fun `an older download is asked about once, before it plays`() {
+        val asked = mutableListOf<String>()
+        suspend fun ask(id: String) { asked += id; if (id == "old2") throw java.io.IOException("offline") else Loudness.learn(id, 6.0206) }
+        scope.launch { repeat(2) { for (id in listOf("old1", "old2")) Loudness.learnAhead(id, ::ask) } }
+        wait(100)
+        assertEquals(listOf("old1", "old2"), asked)
+        assertEquals(0.5f, Loudness.gain("old1"), 0.001f)
+        assertEquals("it plays as it is", 1f, Loudness.gain("old2"), 0.001f)
+    }
+
     /** Back to the start for another round. */
     private fun again() {
         change.cancel()

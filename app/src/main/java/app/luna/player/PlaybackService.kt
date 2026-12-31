@@ -122,7 +122,7 @@ class PlaybackService : MediaSessionService() {
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (playWhenReady) Log.i("LunaPlayer", "Asked to play ${player.currentMediaItem?.mediaId}, player state ${player.playbackState}")
-                else Log.i("LunaPlayer", "Paused, ${listOf("asked to", "another app took the sound", "headphones unplugged", "by another device", "the queue ended").getOrNull(reason - 1)}")
+                else Log.i("LunaPlayer", "Paused, ${listOf("asked to", "another app took the sound", "headphones unplugged", "by another device", "the sleep timer, at the end of the song").getOrNull(reason - 1)}")
                 if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) songEnded()
             }
 
@@ -181,6 +181,7 @@ class PlaybackService : MediaSessionService() {
                 ) {
                     saveQueue()
                     addSimilarSongs()
+                    learnNextLoudness()
                 }
             }
         })
@@ -240,6 +241,13 @@ class PlaybackService : MediaSessionService() {
     private fun addSimilarSongs() {
         val last = player.currentMediaItem?.mediaId ?: return
         if (player.isPlaying && !player.hasNextMediaItem()) fillAfter(last)
+    }
+
+    /** Only for a download, because streaming a song tells its loudness anyway. */
+    private fun learnNextLoudness() {
+        if (!player.isPlaying || !player.hasNextMediaItem()) return
+        val next = player.getMediaItemAt(player.nextMediaItemIndex).mediaId
+        if (Downloads.isDone(songUri(next)) && hasInternet()) scope.launch { Loudness.learnAhead(next) { YouTube.stream(it, Settings.now.value.streaming) } }
     }
 
     private fun fillAfter(last: String) {

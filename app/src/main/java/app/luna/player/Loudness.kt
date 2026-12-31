@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import androidx.media3.common.Player
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.pow
@@ -27,6 +28,24 @@ object Loudness {
         if (!db.isFinite() || _known.value[videoId] == db.toFloat()) return
         _known.value += videoId to db.toFloat()
         file.edit { putFloat(videoId, db.toFloat()) }
+    }
+
+    private val asked = mutableSetOf<String>()
+
+    /**
+     * Has [ask] find out about a song that plays from the phone, and was put there before Luna kept this. Once for each
+     * song until Luna restarts, and ahead of time, because a song that gets quieter while it plays would be noticed.
+     */
+    suspend fun learnAhead(songId: String, ask: suspend (String) -> Unit) {
+        val videoId = videoIn(Waves.key(songId))
+        if (!Settings.now.value.evenLoudness || videoId in _known.value || !asked.add(videoId)) return
+        try {
+            ask(videoId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("LunaPlayer", "Could not ask how loud $songId is", e)
+        }
     }
 
     /** What to multiply this song by. Loud songs are turned down, and quiet ones stay, because louder would distort them. */

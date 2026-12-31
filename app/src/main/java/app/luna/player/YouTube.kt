@@ -28,16 +28,19 @@ import com.metrolist.innertubex.pages.albumPage
 import com.metrolist.innertubex.pages.artistPage
 import com.metrolist.innertubex.pages.browsePage
 import com.metrolist.innertubex.pages.home
+import com.metrolist.innertubex.pages.lyrics
 import com.metrolist.innertubex.pages.moreItems
 import com.metrolist.innertubex.pages.moreSections
 import com.metrolist.innertubex.pages.playlistPage
 import com.metrolist.innertubex.pages.searchPage
+import com.metrolist.innertubex.pages.syncedLyrics
 import com.metrolist.innertubex.pages.watchQueue
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -95,6 +98,25 @@ object YouTube {
     /** The album whose songs are in [list], a playlist YouTube Music makes for every album. */
     suspend fun albumOf(list: String): String? =
         tube.playlistPage(list, false)?.items?.items?.firstNotNullOfOrNull { (it as? SongItem)?.album?.id }
+
+    /** Null when YouTube Music has none for exactly this video. */
+    suspend fun lyrics(videoId: String): SongLyrics? {
+        val watch = tube.watchQueue(videoId = videoId)
+        val page = watch.lyricsBrowseId ?: return if (watch.items.items.isEmpty()) throw NoAnswer() else null
+        var failed: Exception? = null
+        val timed = try {
+            tube.syncedLyrics(page)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isConnectionFailure(e)) throw e
+            failed = e
+            null // they come from another client than the plain ones, which may still answer
+        }
+        return timed?.let { timedLyrics(it.lines.map { line -> SongLyrics.Line(line.startMillis, line.text) }, SongLyrics.Source.YOUTUBE) }
+            ?: tube.lyrics(page)?.let { plainLyrics(it.text, SongLyrics.Source.YOUTUBE) }
+            ?: failed?.let { throw it } // half an answer doesn't mean that there are none
+    }
 
     /** What YouTube Music thinks is being typed. */
     suspend fun suggestions(typed: String): List<String> =

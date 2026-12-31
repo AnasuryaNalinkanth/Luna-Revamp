@@ -14,6 +14,9 @@ enum class Transition { OFF, CROSSFADE, MIX }
 /** How the mini player looks. Saved by name, so rename one and everyone who chose it gets the default. */
 enum class MiniStyle(val title: String) { CARD("Card"), PANEL("Panel"), SLIM("Slim"), COVER("Cover"), BAR("One bar"), BIG("Big") }
 
+/** How big the lines on the lyrics screen are. */
+enum class LyricsSize { NORMAL, LARGE }
+
 object Settings {
     @Serializable
     data class Values(
@@ -36,6 +39,9 @@ object Settings {
         val checkAudio: Boolean = false,
         /** Whether what is typed in Search goes to YouTube before the listener presses search. */
         val suggestSearches: Boolean = true,
+        val lyricsSize: LyricsSize = LyricsSize.NORMAL,
+        /** Whether [Lrclib] is asked for lyrics that YouTube Music doesn't have. */
+        val lrclib: Boolean = true,
         /** Newest first. */
         val searches: List<String> = emptyList(),
     )

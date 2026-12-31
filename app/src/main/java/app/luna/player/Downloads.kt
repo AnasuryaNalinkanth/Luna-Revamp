@@ -31,6 +31,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -60,6 +62,7 @@ class LunaApp : Application(), SingletonImageLoader.Factory {
         Library.init(this)
         Account.init(this)
         Covers.init(this)
+        Lyrics.init(this)
         Downloads.init(this)
         if (Build.VERSION.SDK_INT >= 30) thread { Crashes.askAndroid(this) }
     }
@@ -95,6 +98,13 @@ object Downloads {
 
     fun init(context: Context) {
         scope.launch { covers.filterNotNull().collectLatest { Covers.keep(it) } }
+        scope.launch {
+            ready()
+            // Not LRCLIB, which is only told about songs whose lyrics the listener opens.
+            combine(songs, BrokenSongs.fixes) { songs, _ ->
+                songs.values.associate { Waves.key(it.song.id) to it.song.takeIf { _ -> it.state == SongDownload.State.DONE } }
+            }.distinctUntilChanged().collectLatest { Lyrics.keep(it, lrclib = false) }
+        }
         val database = StandaloneDatabaseProvider(context)
         cache = SimpleCache(File(context.filesDir, "downloads"), NoOpCacheEvictor(), database)
         streamed = SimpleCache(File(context.cacheDir, "songs"), LeastRecentlyUsedCacheEvictor(STREAMED_BYTES), database)

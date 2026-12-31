@@ -7,6 +7,7 @@ An open source music player for Android, rebuilt from scratch in Kotlin.
 ## What it does
 
 - Searches YouTube Music, streams in the background and downloads songs for offline listening
+- Shows lyrics that follow the song
 - Keeps likes, playlists, saved albums and a queue on the phone, with no account needed
 - Copies a library from YouTube Music, if you choose to sign in
 - Crossfades between songs, or lines up their beats with Auto Mix
@@ -26,6 +27,7 @@ The app is written to `app/build/outputs/apk/debug/app-debug.apk`.
 ## Credits
 
 - [InnerTubeX](https://github.com/MetrolistGroup/innertubex) finds and streams the music (GPL-3.0).
+- [LRCLIB](https://lrclib.net) has lyrics that YouTube Music doesn't. It sees the title and artist of songs Luna looks up, and can be turned off in Settings.
 - [Media3](https://github.com/androidx/media) plays it (Apache-2.0).
 - [Beat This!](https://github.com/CPJKU/beat_this) finds where a bar starts ([MIT](licenses/Beat-This-MIT.txt)). Luna has its small model, with the weights in half precision.
 - [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) hears singing, and [LiteRT](https://github.com/google-ai-edge/LiteRT) runs both models (Apache-2.0).

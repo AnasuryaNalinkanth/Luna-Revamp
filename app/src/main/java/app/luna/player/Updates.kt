@@ -5,7 +5,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
-import android.util.Log
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -173,7 +172,7 @@ fun UpdateOffer() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.i("LunaUpdates", "No update check: ${e.message}")
+            Log.i("LunaUpdates", "No update check", e)
         }
     }
     when (val now = state) {

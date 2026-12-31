@@ -2,7 +2,6 @@ package app.luna.player
 
 import android.content.Intent
 import android.text.format.DateUtils
-import android.util.Log
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -96,7 +95,7 @@ fun ChangeScreen(at: Long) = Column(Modifier.fillMaxSize()) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("LunaMix", "Could not check a change of songs: ${e.message}")
+            Log.w("LunaMix", "Could not check a change of songs", e)
             failure = e
         }
     }

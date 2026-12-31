@@ -2,7 +2,6 @@ package app.luna.player
 
 import android.content.Context
 import android.os.Build
-import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import kotlinx.coroutines.Dispatchers
@@ -57,7 +56,7 @@ object AudioCheck {
                 File(folder, "${change.at}").writeText(lunaJson.encodeToString(change))
                 folder.listFiles().orEmpty().sortedByDescending { it.name }.drop(KEEP).forEach { it.delete() }
             } catch (e: java.io.IOException) {
-                Log.w("LunaMix", "Could not keep a change of songs: ${e.message}")
+                Log.w("LunaMix", "Could not keep a change of songs", e)
             }
         }
         changes.value++

@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.concurrent.thread
 
 class LunaApp : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext) = ImageLoader.Builder(context).components { add(Covers.Kept) }.build()
@@ -44,6 +45,7 @@ class LunaApp : Application(), SingletonImageLoader.Factory {
     /** Before everything else, or it would miss the crashes that keep Luna from opening. */
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
+        Log.init(this)
         Crashes.watch(this)
     }
 
@@ -59,6 +61,7 @@ class LunaApp : Application(), SingletonImageLoader.Factory {
         Account.init(this)
         Covers.init(this)
         Downloads.init(this)
+        if (Build.VERSION.SDK_INT >= 30) thread { Crashes.askAndroid(this) }
     }
 }
 
@@ -99,7 +102,10 @@ object Downloads {
         manager.maxParallelDownloads = 2
         manager.addListener(object : DownloadManager.Listener {
             override fun onInitialized(downloadManager: DownloadManager) = refresh()
-            override fun onDownloadChanged(downloadManager: DownloadManager, download: Download, finalException: Exception?) = refresh()
+            override fun onDownloadChanged(downloadManager: DownloadManager, download: Download, finalException: Exception?) {
+                if (finalException != null) Log.w("LunaDownloads", "Could not download ${download.request.id}", finalException)
+                refresh()
+            }
             override fun onDownloadRemoved(downloadManager: DownloadManager, download: Download) = refresh()
         })
         refresh()

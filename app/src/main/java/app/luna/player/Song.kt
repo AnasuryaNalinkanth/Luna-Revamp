@@ -84,7 +84,12 @@ fun SongItem.toSong() =
  * `luna:<songId>`, or `luna:<songId>/<videoId>` when the song has been fixed. The replacement is part of the address,
  * so a player or download that already started can never switch to another file halfway.
  */
-fun songUri(id: String): Uri = Uri.parse(songAddress(id, BrokenSongs.fixes.value[id]))
+fun songUri(id: String): Uri {
+    val fix = BrokenSongs.fixes.value[id]
+    Log.knowSong(id)
+    fix?.let(Log::knowSong)
+    return Uri.parse(songAddress(id, fix))
+}
 
 internal fun songAddress(id: String, fix: String?) = if (fix == null) "luna:$id" else "luna:$id/$fix"
 

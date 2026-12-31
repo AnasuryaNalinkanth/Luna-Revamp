@@ -2,7 +2,6 @@ package app.luna.player
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import kotlinx.coroutines.CancellationException

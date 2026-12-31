@@ -1,6 +1,5 @@
 package app.luna.player
 
-import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
@@ -58,8 +57,9 @@ object YouTube {
     private val http = HttpClient(OkHttp)
     /** The library prepares its own anonymous client this way, but expects the app to do it for a signed-in one. */
     private val accountHttp by lazy { http.config { install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) } } }
-    // Messages only: event details can hold signed links.
-    private val logger = InnerTubeLogger { if (it.level >= InnerTubeLogLevel.WARN) Log.w("LunaYouTube", "${it.tag}: ${it.message}") }
+    // Messages only: event details can hold signed links. They name the kind of request, never what was asked. Only after "): " can
+    // one repeat what a page of YouTube's said, so that is left out.
+    private val logger = InnerTubeLogger { if (it.level >= InnerTubeLogLevel.WARN) Log.w("LunaYouTube", "${it.tag}: ${it.message.substringBefore("): ")}") }
 
     /** One anonymous visitor in YouTube's eyes, used only for streaming. */
     private class Session {
@@ -199,6 +199,7 @@ object YouTube {
         val stream = try {
             extract(videoId, quality)
         } catch (e: Exception) {
+            if (e is StreamResolveException) Log.w("LunaYouTube", "no stream for $videoId: ${e.reason} ${e.diagnostics?.attempts.orEmpty().map { "${it.clientName} ${it.outcome}" }}")
             rejected.remove(videoId) // start fresh next time, or a song could stay blocked until Luna restarts
             if (!needsAccount(e) || !refusals.refused(videoId)) throw e
             renew(used) // in case it is only this visitor

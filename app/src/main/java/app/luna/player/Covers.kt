@@ -1,7 +1,6 @@
 package app.luna.player
 
 import android.content.Context
-import android.util.Log
 import coil3.map.Mapper
 import coil3.request.Options
 import kotlinx.coroutines.Dispatchers

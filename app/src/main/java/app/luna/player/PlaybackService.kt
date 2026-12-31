@@ -10,7 +10,6 @@ import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -19,6 +18,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -100,10 +100,21 @@ class PlaybackService : MediaSessionService() {
         }
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                Log.i("LunaPlayer", "On to ${mediaItem?.mediaId}, ${listOf("again", "the last one ended", "skipped to", "chosen or queued").getOrNull(reason)}")
                 justChosen = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
                 if (justChosen) failuresInARow = 0
                 // Next on the lock screen only moves on, and would leave the last song's error up.
                 if (player.playerError != null && player.playWhenReady) player.prepare()
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                val song = player.currentMediaItem?.mediaId
+                if (isPlaying) Log.i("LunaPlayer", "Playing $song from ${player.currentPosition} ms")
+                else Log.i("LunaPlayer", "Stopped $song at ${player.currentPosition} ms, player state ${player.playbackState}, suppressed ${player.playbackSuppressionReason}")
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) Log.i("LunaPlayer", "Paused, ${listOf("asked to", "another app took the sound", "headphones unplugged", "by another device", "the queue ended").getOrNull(reason - 1)}")
             }
 
             private fun onSongHeard() {
@@ -120,6 +131,8 @@ class PlaybackService : MediaSessionService() {
                 val refused = isRefusal(error)
                 val changed = isChanged(error)
                 val noConnection = isConnectionFailure(error) || !hasInternet()
+                val answer = generateSequence<Throwable>(error) { it.cause }.firstNotNullOfOrNull { (it as? HttpDataSource.InvalidResponseCodeException)?.responseCode }
+                Log.w("LunaPlayer", "Failed ${player.currentMediaItem?.mediaId}: ${error.errorCodeName}, answer $answer, refused $refused, changed $changed, no connection $noConnection", error)
                 if (refused) BrokenSongs.clearFailed()
                 else if (!noConnection && !changed) player.currentMediaItem?.let { BrokenSongs.markFailed(it.mediaId, error.cause?.message ?: error.errorCodeName) }
                 failuresInARow++
@@ -209,7 +222,7 @@ class PlaybackService : MediaSessionService() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.w("LunaQueue", "No similar songs, using downloads: ${e.message}")
+                Log.w("LunaQueue", "No similar songs, using downloads", e)
                 if (player.currentMediaItem?.mediaId == last && !player.hasNextMediaItem()) addMissing(downloaded())
             }
         }
@@ -232,6 +245,7 @@ class PlaybackService : MediaSessionService() {
             // The listener may have retried, paused or picked something else while similar songs were loading.
             if (player.currentMediaItem?.mediaId != broken || player.playerError == null || !player.playWhenReady) return@launch
             if (!player.hasNextMediaItem()) return@launch
+            Log.i("LunaPlayer", "Skipping $broken, because it won't play")
             player.seekToNextMediaItem()
             player.prepare()
         }
@@ -258,7 +272,9 @@ class PlaybackService : MediaSessionService() {
         val ids = songs.map { it.id }.toSet()
         fun next() = nextDownloaded(queuedIds(), player.currentMediaItemIndex, ids)
         if (next() == null) addMissing(songs)
-        player.seekToDefaultPosition(next() ?: return)
+        val to = next()
+        Log.i("LunaPlayer", if (to == null) "No download to play instead" else "Playing a download instead")
+        player.seekToDefaultPosition(to ?: return)
         player.prepare()
     }
 

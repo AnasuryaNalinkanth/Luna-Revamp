@@ -161,6 +161,7 @@ private fun App() {
                         Page.AudioCheck -> AudioCheckScreen()
                         is Page.ChangeOfSongs -> ChangeScreen(page.at)
                         is Page.SettingsPart -> AboveDock { SettingsCategoryScreen(page.part) }
+                        Page.Report -> ReportScreen()
                         Page.SignIn -> AboveDock { SignInScreen() }
                     }
                 } }

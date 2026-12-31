@@ -55,7 +55,7 @@ class Crossfade(
     private var clip: Pair<Triple<String, String, CustomMix>, Deferred<File?>>? = null
 
     /** The songs Auto Mix is choosing for, and what it chose. */
-    private var auto: Pair<Pair<String, String>, Deferred<CustomMix?>>? = null
+    private var auto: Pair<Pair<String, String>, Deferred<AutoPlan?>>? = null
 
     /** The songs whose saved mix is being put on the beat. */
     private var aligning: Pair<Pair<String, String>, Job>? = null
@@ -94,30 +94,34 @@ class Crossfade(
             drop()
             return 500
         }
-        val mix = when (handover.style) {
-            Handover.Style.CUSTOM -> handover.custom.also { if (it != null && handover.misheard) align(item, next, it, length) }
-            Handover.Style.AUTO -> auto(item.mediaId, next.mediaId, length)
-            else -> null
-        }
+        val plan = if (handover.style == Handover.Style.AUTO) auto(item.mediaId, next.mediaId, length) else null
+        val mix = if (handover.style == Handover.Style.CUSTOM) handover.custom.also { if (it != null && handover.misheard) align(item, next, it, length) } else plan?.mix
         if (mix != null) clipStep(item, next, mix, length)?.let { return it }
-        val fade = fadeFor(handover.seconds, length)
-        val start = (ending(item.mediaId, length, fade) ?: length) - fade
+        val whole = plan?.whole == true
+        if (whole && plan.endMs > length - 500 && plan.startMs < 500) { // no silence to leave out either
+            drop()
+            return 500
+        }
+        val fade = if (whole) WHOLE_MS else fadeFor(handover.seconds, length)
+        val start = if (whole) plan.endMs.toLong().coerceAtMost(length - fade) else (plan?.endMs?.toLong()?.coerceAtMost(length) ?: ending(item.mediaId, length, fade) ?: length) - fade
         val left = start - main.currentPosition
         if (left > LOAD_AHEAD_MS) {
             drop()
             return (left - LOAD_AHEAD_MS).coerceAtMost(500)
         }
-        val plan = Triple(main.currentTimeline.getUidOfPeriod(main.currentPeriodIndex), next.mediaId, start)
-        if (loaded != plan) {
+        val wanted = Triple(main.currentTimeline.getUidOfPeriod(main.currentPeriodIndex), next.mediaId, start)
+        if (loaded != wanted) {
             if (left < 500) return 500 // too late for this song, it ends normally
             clipMix = null
             helper.setMediaItem(item, (start - MEET_AHEAD_MS).coerceAtLeast(main.currentPosition))
             helper.setPlaybackSpeed(1f)
             helper.prepare()
-            loaded = plan
+            loaded = wanted
         }
         if (left > MEET_AHEAD_MS) return (left - MEET_AHEAD_MS).coerceAtMost(250)
-        if (left > -LATE_MS && helper.playbackState == Player.STATE_READY) blend(start, fade, handover)
+        if (left > -LATE_MS && helper.playbackState == Player.STATE_READY) {
+            blend(start, fade, if (whole) Handover(Handover.Style.CUT_IN) else handover, plan?.startMs?.toLong() ?: 0)
+        }
         return 100
     }
 
@@ -140,13 +144,13 @@ class Crossfade(
         return null
     }
 
-    /** What Auto Mix chose for these songs. Null until both have been listened to, or when only a fade suits them. */
-    private suspend fun auto(old: String, new: String, length: Long): CustomMix? {
+    /** What Auto Mix chose for these songs. Null until both have been listened to, or when they can't be. */
+    private suspend fun auto(old: String, new: String, length: Long): AutoPlan? {
         val key = Waves.key(old) to Waves.key(new)
         auto?.takeIf { it.first == key }?.second?.let { choice ->
-            val mix = if (choice.isCompleted) choice.await() else return null
+            val plan = if (choice.isCompleted) choice.await() else return null
             // After a jump past its start, a later one may still fit.
-            if (mix == null || !mix.isMissed()) return mix
+            if (plan?.mix?.isMissed() != true) return plan
         }
         if (main.currentPosition < 10_000 && length > 90_000) return null // it may still be skipped, and listening costs data
         if (!nextSong.isSettled()) return null
@@ -155,7 +159,12 @@ class Crossfade(
             try {
                 val (from, to) = Waves.of(old) to Waves.of(new)
                 val earliest = main.currentPosition + CHOOSE_AHEAD_MS
-                withContext(Dispatchers.Default) { autoMix(from, to, earliest) }.also { Log.d("LunaMix", "Auto Mix chose $it") }
+                withContext(Dispatchers.Default) {
+                    autoPlan(from, to, earliest).also { plan ->
+                        Log.d("LunaMix", "Auto Mix chose ${plan.mix ?: if (plan.whole) "to leave both whole" else "a fade"}")
+                        Log.d("LunaMix", "It could enter at " + to.entries().joinToString { "%.1f s (%.2f%s)".format(java.util.Locale.ROOT, it.ms / 1000, it.score, if (it.sung) ", singing starts" else "") })
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -393,7 +402,7 @@ class Crossfade(
      * The helper takes over the old song before the fade, while [main] still plays it. A player that starts only when
      * it is needed leaves a gap, because Android takes up to a few tenths of a second to let it be heard.
      */
-    internal suspend fun blend(start: Long, fade: Long, handover: Handover) {
+    internal suspend fun blend(start: Long, fade: Long, handover: Handover, newFrom: Long = 0) {
         val coming = coming()
         try {
             helper.volume = 0f
@@ -404,13 +413,13 @@ class Crossfade(
             show(fade.toFloat()) { (helper.currentPosition - start).toFloat() / fade }
             swap(main, helper)
             if (!undisturbed(old, coming)) return
-            main.seekTo(main.nextMediaItemIndex, 0)
+            main.seekTo(main.nextMediaItemIndex, newFrom)
             val next = main.currentMediaItem?.mediaId
             var from: Float? = null // the old song stays loud until the new one can be heard
             while (helper.playbackState != Player.STATE_ENDED && undisturbed(next, null)) {
                 val gone = (helper.currentPosition - start).toFloat() / fade
                 if (gone >= 1) return
-                if (from == null && main.isPlaying && main.currentPosition > 0) from = gone.coerceAtLeast(0f)
+                if (from == null && main.isPlaying && main.currentPosition > newFrom) from = gone.coerceAtLeast(0f)
                 from?.let {
                     val (oldVolume, newVolume) = handover.volumes((gone - it) / (1 - it))
                     helper.volume = oldVolume
@@ -445,6 +454,7 @@ class Crossfade(
         const val CLOSE_MS = 20 // two drum hits further apart than this start to sound like two
         const val MEET_AHEAD_MS = 6000L // room for two corrections and a last look
         const val LATE_MS = 800L
+        const val WHOLE_MS = 300L // to change players in, once the old song is silent
     }
 }
 

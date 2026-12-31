@@ -35,7 +35,9 @@ class Wave(val lengthMs: Long, val startMs: Double, val endMs: Double, val bass:
     fun beatsAt(ms: Double): Beats = bars[(ms / SPOT_MS).roundToInt().coerceIn(bars.indices)]
 
     /** Whether someone sings for a good part of this time. Best at about 7 seconds: it then hears 9 of 10 singers, and one where there is none in 1 of 17. */
-    fun sings(fromMs: Double, toMs: Double) = ((fromMs / VOICE_MS).roundToInt() until (toMs / VOICE_MS).roundToInt()).map { voice.getOrElse(it) { 0 } }.average() > 10
+    fun sings(fromMs: Double, toMs: Double) = voiceLevel(fromMs, toMs) > 10
+
+    internal fun voiceLevel(fromMs: Double, toMs: Double) = ((fromMs / VOICE_MS).roundToInt() until (toMs / VOICE_MS).roundToInt()).map { voice.getOrElse(it) { 0 } }.average()
 
     companion object {
         const val COLUMN_MS = 25

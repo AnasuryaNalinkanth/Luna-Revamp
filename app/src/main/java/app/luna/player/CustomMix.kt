@@ -93,9 +93,9 @@ data class CustomMix(
         val LENGTHS = listOf(2, 4, 8, 16)
 
         /** What to start from: the old song's last bars over the new one's first. Null when a song is too short. */
-        fun first(old: Wave, new: Wave): CustomMix? {
+        fun first(old: Wave, new: Wave, most: Int = 8): CustomMix? {
             val (speed, beatMs) = match(old.beatsAt(old.endMs), new.beatsAt(new.startMs))
-            val mix = CustomMix(0.0, 0.0, beatMs, speed).run { copy(bars = LENGTHS.lastOrNull { it <= 8 && copy(bars = it).fits(old, new) } ?: return null) }
+            val mix = CustomMix(0.0, 0.0, beatMs, speed).run { copy(bars = LENGTHS.lastOrNull { it <= most && copy(bars = it).fits(old, new) } ?: return null) }
             val out = old.beatsAt(old.endMs).run { firstMs + floor((old.endMs - mix.lengthMs * speed - firstMs) / periodMs / 4) * periodMs * 4 }
             val into = new.beatsAt(new.startMs).run { firstMs + ceil((new.startMs - firstMs) / periodMs / 4) * periodMs * 4 }
             return mix.copy(outMs = out, inMs = into).fitted(old, new).with(Preset.BLEND)
